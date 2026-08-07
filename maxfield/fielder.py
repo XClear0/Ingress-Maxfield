@@ -25,8 +25,12 @@ Original concept by jpeterbaker
 January 2020 - A complete re-write of original Ingress Maxfield.
 """
 
+import copy
+
 import numpy as np
-from .field import Field, DeadendError
+
+from .direction import DirectionError, optimize_link_directions
+from .field import Field, DeadendError, outbound_limit
 from .splitter import plan_field_splits
 
 # Number of attempts to complete a field in the event of a deadend
@@ -34,6 +38,63 @@ _N_FIELD_ATTEMPTS = 100
 
 # Default number of recursive splitter trees retained at each beam step.
 _DEFAULT_SPLITTER_BEAM_WIDTH = 8
+
+# Trial only the strongest few splitter trees for each anchor. Testing every
+# retained tree adds substantial runtime with little improvement in final key
+# pressure because the beam score has already filtered the weaker trees.
+_ANCHOR_SPLITTER_TRIALS = 2
+
+
+def anchor_variants(vertices):
+    """Return the three triangle rotations, one for each root anchor."""
+    vertices = list(vertices)
+    if len(vertices) != 3:
+        raise ValueError("A field must have exactly three vertices.")
+    return [vertices[offset:] + vertices[:offset]
+            for offset in range(3)]
+
+
+def _graph_pressure_score(graph, direction_result):
+    """Rank a trial graph by current key and outbound-link pressure."""
+    shortages = [
+        graph.in_degree(portal) - graph.nodes[portal].get('keys', 0)
+        for portal in graph.nodes]
+    outbound_pressure = [
+        graph.out_degree(portal) / outbound_limit(graph, portal)
+        for portal in graph.nodes]
+
+    return (
+        direction_result['max_keys'],
+        direction_result['max_indegree'],
+        sum(max(0, shortage) ** 2 for shortage in shortages),
+        max(outbound_pressure, default=0),
+        sum(graph.out_degree(portal) ** 2 for portal in graph.nodes),
+    )
+
+
+def rank_field_candidates(graph, portals_gno, candidates):
+    """Trial-build and rank complete field trees without mutating graph.
+
+    Root-anchor choice fixes the direction of many non-reversible jet links.
+    Each candidate is therefore built on a private graph copy, its reversible
+    links are optimally oriented, and its observed portal pressure is used for
+    ranking. Candidates that cannot be built are discarded.
+    """
+    ranked = []
+    for index, candidate in enumerate(candidates):
+        trial_graph = copy.deepcopy(graph)
+        trial_field = copy.deepcopy(candidate)
+        try:
+            trial_field.build_links(trial_graph, portals_gno)
+            trial_field.build_final_links(trial_graph, portals_gno)
+            direction_result = optimize_link_directions(trial_graph)
+        except (DeadendError, DirectionError):
+            continue
+        score = _graph_pressure_score(trial_graph, direction_result)
+        ranked.append((score, index, candidate))
+
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in ranked]
 
 
 class Fielder:
@@ -131,12 +192,22 @@ class Fielder:
             #
             # Build initial field from neighboring perimeter portals
             #
-            vertices = np.random.permutation(
-                perim_portals[[i, i-1, (i+1)%num_perim]])
-            fld_template = Field(vertices, exterior=True)
-            beam_fields = plan_field_splits(
-                fld_template, self.graph, self.portals_gno,
-                beam_width=self.splitter_beam_width)
+            triangle = list(perim_portals[
+                [i, i-1, (i+1) % num_perim]])
+            vertices = np.random.permutation(triangle)
+            beam_fields = []
+            if self.splitter_beam_width:
+                candidates = []
+                for anchored_vertices in anchor_variants(triangle):
+                    fld_template = Field(
+                        anchored_vertices, exterior=True)
+                    anchor_plans = plan_field_splits(
+                        fld_template, self.graph, self.portals_gno,
+                        beam_width=self.splitter_beam_width)
+                    candidates.extend(
+                        anchor_plans[:_ANCHOR_SPLITTER_TRIALS])
+                beam_fields = rank_field_candidates(
+                    self.graph, self.portals_gno, candidates)
             #
             # Try to build fields within this field
             #

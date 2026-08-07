@@ -32,6 +32,13 @@ search favors low portal degree, low estimated key pressure, and balanced
 child triangles, then falls back to the original randomized construction if
 the retained trees cannot satisfy link-direction constraints.
 
+For each exterior triangle, Maxfield also trial-builds all three legal root
+anchors with the strongest few beam trees. This exposes the non-reversible
+jet-link directions before committing to a field tree, so otherwise equal
+maximum-AP geometries favor lower observed key and outbound-link pressure.
+Invalid trials are discarded without changing the live plan, and randomized
+construction remains available as a fallback.
+
 Since Maxfield generates random, nearly-ideal linking plans, you will
 likely get a new plan every time you run the tool. Each plan will
 almost certainly have the maximum possible AP, but the linking order
