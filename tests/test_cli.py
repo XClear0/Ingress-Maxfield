@@ -10,8 +10,29 @@ class CommandLineTests(unittest.TestCase):
 
         self.assertEqual(args.filename, 'portals.txt')
         self.assertEqual(args.num_agents, 1)
-        self.assertEqual(args.num_field_iterations, 1000)
+        self.assertIsNone(args.num_field_iterations)
+        self.assertIsNone(args.num_cpus)
+        self.assertIsNone(args.splitter_beam_width)
+        self.assertIsNone(args.route_candidate_plans)
+        self.assertIsNone(args.skip_step_plots)
         self.assertEqual(args.map_provider, 'auto')
+
+    def test_step_plot_flags_override_automatic_default(self):
+        forced = build_parser().parse_args(
+            ['portals.txt', '--step_plots'])
+        skipped = build_parser().parse_args(
+            ['portals.txt', '--skip_step_plots'])
+
+        self.assertFalse(forced.skip_step_plots)
+        self.assertTrue(skipped.skip_step_plots)
+
+    def test_help_labels_resource_aware_defaults_as_auto(self):
+        help_text = build_parser().format_help()
+
+        self.assertIn('input size and available resources.', help_text)
+        self.assertNotIn('input size and available resources. (default: None)',
+                         help_text)
+        self.assertIn('(default: auto)', help_text)
 
     @patch('maxfield.cli.maxfield_module.maxfield')
     def test_main_forwards_parsed_arguments(self, run_maxfield):

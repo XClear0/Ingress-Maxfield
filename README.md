@@ -67,7 +67,6 @@ docker run --rm \
   -v "$PWD:/app" \
   maxfield /app/example/example_portals.txt \
   --num_agents 3 \
-  --num_cpus 0 \
   --outdir /app/output \
   --output_csv \
   --verbose
@@ -80,7 +79,6 @@ docker run --rm `
   -v "${PWD}:/app" `
   maxfield /app/example/example_portals.txt `
   --num_agents 3 `
-  --num_cpus 0 `
   --outdir /app/output `
   --output_csv `
   --verbose
@@ -106,7 +104,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/maxfield-portals.txt `
   --num_agents 1 `
-  --num_cpus 0 `
   --outdir /workspace/output `
   --output_csv `
   --verbose
@@ -163,8 +160,6 @@ Example:
 ```bash
 maxfield-plan example/example_portals.txt \
   --num_agents 3 \
-  --num_cpus 0 \
-  --num_field_iterations 2000 \
   --outdir output \
   --output_csv \
   --verbose
@@ -177,18 +172,46 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | Option | Default | Purpose |
 | --- | ---: | --- |
 | `-n`, `--num_agents` | `1` | Number of cooperating agents. |
-| `--num_field_iterations` | `1000` | Number of field-plan candidates to generate. More iterations can improve plan quality but increase runtime. |
-| `-c`, `--num_cpus` | `1` | CPUs used for field generation. Values below `1` use all available CPUs. |
-| `--splitter_beam_width` | `8` | Recursive splitter candidates retained during beam search. Set to `0` for randomized splitters only. |
-| `--route_candidate_plans` | `3` | Equal-AP, equal-key plans routed and compared by actual multi-agent completion time. |
+| `--num_field_iterations` | auto | Candidate count selected from interior-portal count and effective workers. Explicitly increase it for a longer final-quality search. |
+| `-c`, `--num_cpus` | auto | Workers selected from CPU affinity and available/cgroup memory. Values below `1` force all visible CPUs. |
+| `--splitter_beam_width` | auto | Wide beam for small inputs, narrower beam for medium inputs, and randomized splitting for very large interiors. |
+| `--route_candidate_plans` | auto | `1` for one agent; bounded by input size for multi-agent route comparison. |
 | `--max_route_solutions` | `1000` | Approximate total route-solution budget. |
 | `--max_route_runtime` | `60` | Approximate total routing runtime budget in seconds. |
 | `-o`, `--outdir` | `.` | Output directory. |
 | `--skip_plots` | off | Skip all map and animation output. |
-| `--skip_step_plots` | off | Keep static maps but skip frames and GIF generation. |
+| `--skip_step_plots` | auto | Keep static maps but skip frames and GIF generation explicitly. Large GIFs are skipped automatically. |
+| `--step_plots` | off | Force frames and GIF generation even when automatic memory protection would skip them. |
 | `-r`, `--res_colors` | off | Use the Resistance color scheme instead of Enlightened. |
 | `--output_csv` | off | Write supported outputs in CSV as well as text. |
 | `-v`, `--verbose` | off | Print progress and timing information. |
+
+### Automatic runtime tuning
+
+When search options are omitted, Maxfield recalculates them for every input:
+
+- Portal count and convex-hull size determine the number of interior portals,
+  which controls splitter beam width and the number of independent candidates.
+- CPU affinity is respected inside Docker, and automatic multiprocessing is
+  capped by both visible CPUs and an estimated per-worker memory cost.
+- Candidate counts are expressed as a bounded number of parallel worker waves,
+  so a 16-core machine searches more candidates than a 4-core machine without
+  multiplying expected wall-clock time by four.
+- Verbose runs report field-generation progress in roughly 10% increments.
+- After routing, the actual schedule is used to estimate animation frame count
+  and GIF working memory. Static maps are still produced when an unsafe GIF is
+  skipped.
+
+Every explicit option overrides the automatic value. For example, this forces
+a larger search and GIF generation:
+
+```bash
+maxfield-plan portals.txt \
+  --num_field_iterations 500 \
+  --num_cpus 0 \
+  --splitter_beam_width 4 \
+  --step_plots
+```
 
 ## Portal file format
 
@@ -254,7 +277,6 @@ docker run --rm \
   -v "$PWD:/workspace" \
   maxfield /workspace/maxfield-portals.txt \
   --num_agents 1 \
-  --num_cpus 0 \
   --map_provider amap \
   --amap_api_key "$AMAP_API_KEY" \
   --outdir /workspace/output \
@@ -271,7 +293,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/maxfield-portals.txt `
   --num_agents 1 `
-  --num_cpus 0 `
   --map_provider amap `
   --amap_api_key $env:AMAP_API_KEY `
   --outdir /workspace/output `

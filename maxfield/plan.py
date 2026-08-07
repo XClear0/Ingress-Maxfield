@@ -205,8 +205,16 @@ class Plan:
             if self.verbose:
                 print("Starting field generation with 1 CPU.")
                 start_time = time.time()
-            results = [generator.generate(i) for i in
-                       range(num_field_iterations)]
+            results = []
+            progress_step = max(1, num_field_iterations // 10)
+            for index in range(num_field_iterations):
+                results.append(generator.generate(index))
+                completed = index + 1
+                if (self.verbose and
+                        (completed == num_field_iterations or
+                         completed % progress_step == 0)):
+                    print("  field candidates: {0}/{1}".
+                          format(completed, num_field_iterations))
             if self.verbose:
                 print("Field generation runtime: {0:.1f} seconds.".
                       format(time.time()-start_time))
@@ -222,9 +230,21 @@ class Plan:
                     print("Starting field generation with {0} CPUs.".
                           format(num_cpus))
                     start_time = time.time()
-                results = pool.map(
+                chunksize = max(
+                    1, num_field_iterations // (num_cpus * 4))
+                generated = pool.imap(
                     generator.generate,
-                    [i for i in range(num_field_iterations)])
+                    range(num_field_iterations), chunksize=chunksize)
+                results = []
+                progress_step = max(1, num_field_iterations // 10)
+                for result in generated:
+                    results.append(result)
+                    completed = len(results)
+                    if (self.verbose and
+                            (completed == num_field_iterations or
+                             completed % progress_step == 0)):
+                        print("  field candidates: {0}/{1}".
+                              format(completed, num_field_iterations))
                 if self.verbose:
                     print("Field generation runtime: {0:.1f} seconds.".
                           format(time.time()-start_time))

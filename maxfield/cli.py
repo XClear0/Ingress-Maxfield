@@ -7,6 +7,22 @@ import argparse
 from . import maxfield as maxfield_module
 
 
+class _AutoDefaultFormatter(argparse.ArgumentDefaultsHelpFormatter):
+    """Render resource-aware ``None`` defaults as ``auto`` in help."""
+
+    _AUTO_DESTINATIONS = {
+        'num_field_iterations', 'num_cpus', 'splitter_beam_width',
+        'route_candidate_plans', 'skip_step_plots',
+    }
+
+    def _get_help_string(self, action):
+        if (action.dest in self._AUTO_DESTINATIONS and
+                action.default is None and
+                '%(default)' not in action.help):
+            return action.help + ' (default: auto)'
+        return super(_AutoDefaultFormatter, self)._get_help_string(action)
+
+
 def build_parser():
     """Build and return the Maxfield command-line parser."""
     parser = argparse.ArgumentParser(
@@ -14,7 +30,7 @@ def build_parser():
             'Ingress Maxfield: An Ingress Linking and Fielding '
             'Strategy Generator.'),
         prog='maxfield-plan',
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter)
+        formatter_class=_AutoDefaultFormatter)
     parser.add_argument(
         'filename', type=str,
         help='The properly formatted portal file.')
@@ -26,21 +42,25 @@ def build_parser():
         '-n', '--num_agents', type=int, default=1,
         help='The number of agents in the operation.')
     parser.add_argument(
-        '--num_field_iterations', type=int, default=1000,
+        '--num_field_iterations', type=int, default=None,
         help=('The number of field-plan candidates to '
-              'generate before selecting the best.'))
+              'generate before selecting the best. By default this is '
+              'tuned from input size and available resources.'))
     parser.add_argument(
-        '-c', '--num_cpus', type=int, default=1,
+        '-c', '--num_cpus', type=int, default=None,
         help=('The number of CPUs used to generate '
-              'field plans. If <1, use maximum.'))
+              'field plans. By default this is resource-aware; '
+              'values below 1 force all available CPUs.'))
     parser.add_argument(
-        '--splitter_beam_width', type=int, default=8,
+        '--splitter_beam_width', type=int, default=None,
         help=('Recursive splitter plans retained by beam search. '
-              'Set to 0 for randomized splitters only.'))
+              'By default this decreases as the number of interior '
+              'portals grows. Set to 0 for randomized splitters only.'))
     parser.add_argument(
-        '--route_candidate_plans', type=int, default=3,
+        '--route_candidate_plans', type=int, default=None,
         help=('Equal-AP, equal-key field plans compared using actual '
-              'multi-agent completion time. Ignored with one agent.'))
+              'multi-agent completion time. By default this decreases '
+              'for large inputs and is 1 with one agent.'))
     parser.add_argument(
         '--max_route_solutions', type=int, default=1000,
         help=('Approximate total route-solution budget divided among '
@@ -56,9 +76,16 @@ def build_parser():
     parser.add_argument(
         '--skip_plots', action='store_true',
         help='Skip generating plots.')
-    parser.add_argument(
-        '--skip_step_plots', action='store_true',
-        help='Skip generating step-by-step linking plots.')
+    step_group = parser.add_mutually_exclusive_group()
+    step_group.add_argument(
+        '--skip_step_plots', dest='skip_step_plots', action='store_true',
+        help=('Keep static maps but skip frames and GIF generation. '
+              'This overrides automatic memory protection.'))
+    step_group.add_argument(
+        '--step_plots', dest='skip_step_plots', action='store_false',
+        help=('Force frames and GIF generation even when automatic '
+              'memory protection would skip them.'))
+    parser.set_defaults(skip_step_plots=None)
     parser.add_argument(
         '-r', '--res_colors', action='store_true',
         help='Use Resistance color scheme.')

@@ -61,7 +61,6 @@ docker run --rm \
   -v "$PWD:/app" \
   maxfield /app/example/example_portals.txt \
   --num_agents 3 \
-  --num_cpus 0 \
   --outdir /app/output \
   --output_csv \
   --verbose
@@ -74,7 +73,6 @@ docker run --rm `
   -v "${PWD}:/app" `
   maxfield /app/example/example_portals.txt `
   --num_agents 3 `
-  --num_cpus 0 `
   --outdir /app/output `
   --output_csv `
   --verbose
@@ -98,7 +96,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/maxfield-portals.txt `
   --num_agents 1 `
-  --num_cpus 0 `
   --outdir /workspace/output `
   --output_csv `
   --verbose
@@ -154,8 +151,6 @@ maxfield-plan PORTALS_FILE [选项]
 ```bash
 maxfield-plan example/example_portals.txt \
   --num_agents 3 \
-  --num_cpus 0 \
-  --num_field_iterations 2000 \
   --outdir output \
   --output_csv \
   --verbose
@@ -168,18 +163,43 @@ maxfield-plan example/example_portals.txt \
 | 参数 | 默认值 | 作用 |
 | --- | ---: | --- |
 | `-n`, `--num_agents` | `1` | 参与行动的 Agent 数量。 |
-| `--num_field_iterations` | `1000` | 生成的场型候选数量。增加迭代可能改善方案，但会延长运行时间。 |
-| `-c`, `--num_cpus` | `1` | 场型生成使用的 CPU 数量；小于 `1` 时使用全部可用 CPU。 |
-| `--splitter_beam_width` | `8` | 束搜索保留的递归分割候选数；设为 `0` 时只使用随机分割。 |
-| `--route_candidate_plans` | `3` | 实际执行多 Agent 路由并按完工时间比较的同 AP、同 Key 候选数。 |
+| `--num_field_iterations` | 自动 | 根据内部 Portal 数量和有效工作进程选择候选数；最终高质量搜索可显式增大。 |
+| `-c`, `--num_cpus` | 自动 | 根据 CPU 亲和性和可用/cgroup 内存选择进程数；小于 `1` 时强制使用全部可见 CPU。 |
+| `--splitter_beam_width` | 自动 | 小输入使用宽束搜索，中等输入收窄，大量内部 Portal 时使用随机分割。 |
+| `--route_candidate_plans` | 自动 | 单 Agent 为 `1`；多 Agent 时按输入规模限制实际路由候选数。 |
 | `--max_route_solutions` | `1000` | 路由搜索的大致总解数量预算。 |
 | `--max_route_runtime` | `60` | 路由搜索的大致总时间预算，单位为秒。 |
 | `-o`, `--outdir` | `.` | 输出目录。 |
 | `--skip_plots` | 关闭 | 跳过全部地图与动画输出。 |
-| `--skip_step_plots` | 关闭 | 保留静态地图，但跳过逐帧图片和 GIF。 |
+| `--skip_step_plots` | 自动 | 显式保留静态地图并跳过帧与 GIF；过大的 GIF 默认会自动跳过。 |
+| `--step_plots` | 关闭 | 即使自动内存保护建议跳过，仍强制生成帧与 GIF。 |
 | `-r`, `--res_colors` | 关闭 | 使用 Resistance 配色；默认使用 Enlightened 配色。 |
 | `--output_csv` | 关闭 | 在文本文件之外，为支持的结果生成 CSV。 |
 | `-v`, `--verbose` | 关闭 | 输出进度和耗时信息。 |
+
+### 自动运行时调参
+
+省略搜索参数时，Maxfield 会针对每份输入重新计算默认值：
+
+- 根据 Portal 总数和凸包大小计算内部 Portal 数量，用于选择递归分割束宽和独立
+  候选数量。
+- Docker 内会遵守 CPU 亲和性；自动并行进程数同时受可见 CPU 和预估单进程内存
+  限制。
+- 候选数量使用有限的并行“批次”计算，因此 16 核机器会比 4 核机器搜索更多候选，
+  但不会简单地把预计墙钟时间扩大四倍。
+- `--verbose` 模式会以约 10% 的粒度报告场型生成进度。
+- 路由完成后，根据实际排程估算动画帧数和 GIF 工作内存；自动跳过不安全的 GIF
+  时仍会生成静态 Portal 与 Link 地图。
+
+任何显式参数都会覆盖自动值。例如，下面的命令强制扩大搜索并生成 GIF：
+
+```bash
+maxfield-plan portals.txt \
+  --num_field_iterations 500 \
+  --num_cpus 0 \
+  --splitter_beam_width 4 \
+  --step_plots
+```
 
 ## Portal 文件格式
 
@@ -242,7 +262,6 @@ docker run --rm \
   -v "$PWD:/workspace" \
   maxfield /workspace/maxfield-portals.txt \
   --num_agents 1 \
-  --num_cpus 0 \
   --map_provider amap \
   --amap_api_key "$AMAP_API_KEY" \
   --outdir /workspace/output \
@@ -259,7 +278,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/maxfield-portals.txt `
   --num_agents 1 `
-  --num_cpus 0 `
   --map_provider amap `
   --amap_api_key $env:AMAP_API_KEY `
   --outdir /workspace/output `

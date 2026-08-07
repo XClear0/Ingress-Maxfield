@@ -29,6 +29,7 @@ import time
 
 from .plan import Plan
 from .results import Results
+from . import tuning
 
 __version__ = '4.0'
 
@@ -160,13 +161,13 @@ def read_portal_file(filename):
                             'keys': keys, 'sbul': sbul})
     return portals
 
-def maxfield(filename, num_agents=1, num_field_iterations=1000,
-             num_cpus=1, max_route_solutions=1000,
+def maxfield(filename, num_agents=1, num_field_iterations=None,
+             num_cpus=None, max_route_solutions=1000,
              max_route_runtime=60,
-             outdir='.', skip_plots=False, skip_step_plots=False,
+             outdir='.', skip_plots=False, skip_step_plots=None,
              res_colors=False, google_api_key=None,
              google_api_secret=None, output_csv=False, verbose=False,
-             splitter_beam_width=8, route_candidate_plans=3,
+             splitter_beam_width=None, route_candidate_plans=None,
              map_provider='auto', amap_api_key=None):
     """
     Given a portal list file, determine the optimal linking and
@@ -180,20 +181,18 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
         The number of agents in this fielding operation
       num_field_iterations :: integer
         The number of field-plan candidates to generate before choosing
-        the best. A larger number of iterations will mean the plan is
-        more likely, or closer to, optimal, but it also increases
-        runtime.
+        the best. None selects a resource-aware default.
       num_cpus :: integer
         The number of CPUs used to generate field plans.
-        If 1, do not use multiprocessing.
-        If < 1, use maximum available CPUs.
-        Otherwise, use this many CPUs.
+        None selects a resource-aware default. If < 1, use all available
+        CPUs. Otherwise, use this many CPUs.
       splitter_beam_width :: integer
         Number of recursive splitter plans retained during beam search.
-        Set to 0 to use only randomized splitter selection.
+        None selects an input-aware default. Set to 0 to use only randomized
+        splitter selection.
       route_candidate_plans :: integer
         Number of equal-AP, equal-key plans evaluated using actual
-        multi-agent completion time. Ignored for single-agent operations.
+        multi-agent completion time. None selects an input-aware default.
       max_route_solutions :: integer
         Approximate total solution budget divided among retained field plans.
       max_route_runtime :: integer
@@ -205,7 +204,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
       skip_plots :: boolean
         If True, don't generate any figures
       skip_step_plots :: boolean
-        If True, don't generate link-by-link figures
+        If True, don't generate link-by-link figures. If None, skip them when
+        the estimated GIF working set is unsafe for available memory.
       res_colors :: boolean
         If True, use resistance color scheme, otherwise enlightened
       google_api_key :: string
@@ -241,6 +241,30 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
     # Initialize Plan
     #
     plan = Plan(portals, num_agents=num_agents, verbose=verbose)
+    auto_search = any(value is None for value in (
+        num_field_iterations, num_cpus, splitter_beam_width,
+        route_candidate_plans))
+    interior_count = len(portals)-len(plan.perim_portals)
+    settings = tuning.resolve_runtime_defaults(
+        portal_count=len(portals), interior_count=interior_count,
+        num_agents=num_agents,
+        num_field_iterations=num_field_iterations,
+        num_cpus=num_cpus,
+        splitter_beam_width=splitter_beam_width,
+        route_candidate_plans=route_candidate_plans)
+    num_field_iterations = settings['num_field_iterations']
+    num_cpus = settings['num_cpus']
+    splitter_beam_width = settings['splitter_beam_width']
+    route_candidate_plans = settings['route_candidate_plans']
+    if auto_search:
+        print("Auto-tuned search: {0} iterations, {1} CPU(s), "
+              "beam width {2}, {3} route candidate(s) "
+              "({4} interior portals, {5} available memory).".
+              format(
+                  num_field_iterations, num_cpus, splitter_beam_width,
+                  route_candidate_plans, interior_count,
+                  tuning.format_memory(settings['memory_bytes'])))
+        print()
     #
     # Optimize Plan
     #
@@ -253,6 +277,26 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
     #
     plan.route_agents(max_route_solutions=max_route_solutions,
                       max_route_runtime=max_route_runtime)
+    if not skip_plots and skip_step_plots is None:
+        step_default = tuning.step_plot_default(
+            plan.assignments, plan.num_agents,
+            memory_bytes=settings['memory_bytes'])
+        skip_step_plots = not step_default['generate']
+        if skip_step_plots:
+            print("Auto-skipping step plots: about {0} frames would need "
+                  "approximately {1} while {2} is available. Use "
+                  "--step_plots to force GIF generation.".
+                  format(
+                      step_default['frames'],
+                      tuning.format_memory(
+                          step_default['estimated_memory_bytes']),
+                      tuning.format_memory(
+                          step_default['available_memory_bytes'])))
+            print()
+        elif verbose:
+            print("Auto-enabled step plots: approximately {0} frames.".
+                  format(step_default['frames']))
+            print()
     #
     # Generate plan output files and plots
     #
