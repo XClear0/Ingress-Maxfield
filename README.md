@@ -154,6 +154,19 @@ list in `example/example_portals.txt`. These results were generated
 with the following command:
 
 	maxfield-plan example_portals.txt --num_agents 3 --num_cpus 0 --verbose --output_csv --google_api_key <REDACTED> --google_api_secret <REDACTED>
+
+For portals in mainland China, use an AMap Web Service key to keep the
+background and portal markers aligned:
+
+	maxfield-plan example_portals.txt --map_provider amap --amap_api_key <REDACTED>
+
+AMap coordinates are converted to GCJ-02 only in an independent display
+layer. Maxfield continues to use the original WGS-84 portal coordinates for
+field geometry, link validation, distances, and routing. With the default
+`--map_provider auto`, AMap is selected when `--amap_api_key` is present,
+otherwise Google is selected when `--google_api_key` is present; without a
+map key, plots use no background. If conversion or map loading fails, Maxfield
+also falls back to no background instead of drawing a shifted map.
 	
 Here was the output from this command:
 
@@ -223,6 +236,8 @@ usage: maxfield.py [-h] [--version] [-n NUM_AGENTS]
                    [--max_route_solutions MAX_ROUTE_SOLUTIONS]
                    [--max_route_runtime MAX_ROUTE_RUNTIME] [-o OUTDIR]
                    [--skip_plots] [--skip_step_plots] [-r]
+                   [--map_provider {auto,none,google,amap}]
+                   [--amap_api_key AMAP_API_KEY]
                    [--google_api_key GOOGLE_API_KEY]
                    [--google_api_secret GOOGLE_API_SECRET] [--output_csv] [-v]
                    filename
@@ -263,6 +278,14 @@ optional arguments:
   --skip_step_plots     Skip generating step-by-step linking plots. (default:
                         False)
   -r, --res_colors      Use Resistance color scheme. (default: False)
+  --map_provider {auto,none,google,amap}
+                        Background map provider. Auto prefers AMap when its
+                        key is set, then Google, then no background. (default:
+                        auto)
+  --amap_api_key AMAP_API_KEY
+                        An AMap Web Service key. AMap uses an independent
+                        GCJ-02 display layer and leaves planning coordinates
+                        unchanged. (default: None)
   --google_api_key GOOGLE_API_KEY
                         A Google Maps API key. If set, make plots on top of
                         Google Maps background. (default: None)

@@ -26,11 +26,6 @@ August 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import os
-import hashlib
-import hmac
-import base64
-import urllib.request
-import urllib.error
 from io import BytesIO
 import numpy as np
 import matplotlib
@@ -40,6 +35,8 @@ from matplotlib import image
 from matplotlib.patches import Polygon
 import imageio
 from pygifsicle import optimize
+
+from . import geometry, maps
 
 # AP gained for various actions
 _AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
@@ -52,7 +49,8 @@ class Results:
     """
     def __init__(self, plan, outdir='', res_colors=False,
                  google_api_key=None, google_api_secret=None,
-                 output_csv=False, verbose=False):
+                 output_csv=False, verbose=False, map_provider='auto',
+                 amap_api_key=None):
         """
         Initialize a new Planner object.
 
@@ -71,6 +69,12 @@ class Results:
           google_api_secret :: string
             If not None, use this as a signature secret for google 
             maps. If None, do not use a google API signature.
+          map_provider :: string
+            One of auto, none, google, or amap. Auto prefers AMap when an
+            AMap key is provided, then Google, then no background.
+          amap_api_key :: string
+            AMap Web Service key used for WGS-84 to GCJ-02 conversion and
+            the AMap static map. Conversion affects display coordinates only.
           output_csv :: boolean
             If True, also output machine-readable CSV files
           verbose :: boolean
@@ -83,6 +87,9 @@ class Results:
         self.outdir = outdir
         self.google_api_key = google_api_key
         self.google_api_secret = google_api_secret
+        self.amap_api_key = amap_api_key
+        self.map_provider = maps.resolve_map_provider(
+            map_provider, google_api_key, amap_api_key)
         self.output_csv = output_csv
         self.verbose = verbose
         #
@@ -93,7 +100,7 @@ class Results:
         #
         # Get portal indicies sorted from west (left) to east (right)
         #
-        #self.pos_order = np.argsort(self.plan.portals_mer[:, 0])
+        #self.pos_order = np.argsort(self.plan.portals_display_mer[:, 0])
         #
         # Get links, origins, and destinations in build order
         #
@@ -118,6 +125,10 @@ class Results:
             self.color = 'blue'
         else:
             self.color = 'green'
+        # Configure provider-specific display coordinates and background
+        # before determining label placement. Planning coordinates remain
+        # untouched on self.plan.portals_ll / portals_gno.
+        self._setup_map()
         #
         # Determine where to put portal labels to avoid overlapping
         # nearest portal
@@ -130,62 +141,63 @@ class Results:
             # find nearest except this portal which has 0 distance
             nonzero_idx = np.nonzero(dists)[0]
             nearest = nonzero_idx[np.argmin(dists[nonzero_idx])]
-            if (self.plan.portals_mer[i, 0] <
-                self.plan.portals_mer[nearest, 0]):
+            if (self.plan.portals_display_mer[i, 0] <
+                self.plan.portals_display_mer[nearest, 0]):
                 self.ha[i] = 'right'
                 self.agent_ha[i] = 'left'
-            elif (self.plan.portals_mer[i, 0] >
-                  self.plan.portals_mer[nearest, 0]):
+            elif (self.plan.portals_display_mer[i, 0] >
+                  self.plan.portals_display_mer[nearest, 0]):
                 self.ha[i] = 'left'
                 self.agent_ha[i] = 'right'
-            if (self.plan.portals_mer[i, 1] <
-                self.plan.portals_mer[nearest, 1]):
+            if (self.plan.portals_display_mer[i, 1] <
+                self.plan.portals_display_mer[nearest, 1]):
                 self.va[i] = 'top'
                 self.agent_va[i] = 'bottom'
-            elif (self.plan.portals_mer[i, 1] >
-                  self.plan.portals_mer[nearest, 1]):
+            elif (self.plan.portals_display_mer[i, 1] >
+                  self.plan.portals_display_mer[nearest, 1]):
                 self.va[i] = 'bottom'
                 self.agent_va[i] = 'top'
-        #
-        # Set up google map if we're using it
-        #
+
+    def _set_display_coordinates(self, portals_ll, max_zoom=20):
+        """Set display-only coordinates without changing plan geometry."""
+        self.plan.portals_display_ll = np.array(portals_ll, copy=True)
+        (self.plan.portals_display_mer,
+         self.plan.display_zoom,
+         self.plan.display_LL_center) = geometry.web_mercator_proj(
+             self.plan.portals_display_ll, image_size=640,
+             max_zoom=max_zoom)
+
+    def _setup_map(self):
+        """Convert display coordinates and load the selected static map."""
+        original_ll = np.array(self.plan.portals_ll, copy=True)
+        self._set_display_coordinates(original_ll)
         self.image = None
-        if self.google_api_key is not None:
-            #
-            # Get url
-            #
-            url = ("/maps/api/staticmap?size=640x640&"
-                   "style=feature:poi%7Celement:labels.text%7C"
-                   "visibility:off&style=feature:poi.business%7C"
-                   "visibility:off&style=feature:road%7C"
-                   "element:labels.icon%7Cvisibility:off&"
-                   "style=feature:transit%7Cvisibility:off&"
-                   "center={0},{1}&zoom={2}&key={3}".
-                   format(self.plan.LL_center[1],
-                          self.plan.LL_center[0],
-                          self.plan.zoom, self.google_api_key))
-            #
-            # Sign URL
-            #
-            if self.google_api_secret is not None:
-                key = base64.urlsafe_b64decode(self.google_api_secret)
-                signature = hmac.new(key, url.encode('UTF-8'),
-                                     hashlib.sha1)
-                signature = base64.urlsafe_b64encode(
-                    signature.digest()).decode('UTF-8')
-                url += '&signature={0}'.format(signature)
-            url = "https://maps.googleapis.com"+url
-            #
-            # Fetch image
-            #
-            try:
-                im_data = urllib.request.urlopen(url).read()
-                im_data = BytesIO(im_data)
-                self.image = image.imread(im_data)
-            except urllib.error.URLError as err:
-                print("Unable to connect to Google Maps API: {0}".
-                      format(err))
-            self.extent = [0, 640, 0, 640]
+        self.extent = [0, 640, 0, 640]
+        if self.map_provider == 'none':
+            return
+
+        try:
+            if self.map_provider == 'amap':
+                display_ll = maps.convert_wgs84_to_gcj02(
+                    original_ll, self.amap_api_key)
+                self._set_display_coordinates(display_ll, max_zoom=17)
+                url = maps.amap_static_map_url(
+                    self.plan.display_LL_center,
+                    self.plan.display_zoom, self.amap_api_key)
+            else:
+                url = maps.google_static_map_url(
+                    self.plan.display_LL_center,
+                    self.plan.display_zoom, self.google_api_key,
+                    self.google_api_secret)
+            im_data = BytesIO(maps.fetch_url_bytes(url))
+            self.image = image.imread(im_data)
+        except (maps.MapProviderError, OSError, SyntaxError,
+                ValueError) as error:
+            print("Unable to load {0} map; continuing without a "
+                  "background: {1}".format(self.map_provider, error))
+            self.map_provider = 'none'
+            self.image = None
+            self._set_display_coordinates(original_ll)
 
     def key_prep(self):
         """
@@ -474,12 +486,13 @@ class Results:
         if self.image is not None:
             implot = ax.imshow(self.image, extent=self.extent,
                                zorder=0)
-        ax.plot(self.plan.portals_mer[:, 0],
-                self.plan.portals_mer[:, 1],
+        ax.plot(self.plan.portals_display_mer[:, 0],
+                self.plan.portals_display_mer[:, 1],
                 marker='o', color=self.color, linestyle='none',
                 markeredgecolor='black', markersize=10, zorder=10)
-        #for i, mer in enumerate(self.plan.portals_mer[self.pos_order]):
-        for i, mer in enumerate(self.plan.portals_mer):
+        #for i, mer in enumerate(
+        #        self.plan.portals_display_mer[self.pos_order]):
+        for i, mer in enumerate(self.plan.portals_display_mer):
             # ax.text(mer[0], mer[1], i, fontweight='bold',
             #         ha=self.ha[self.pos_order[i]],
             #         va=self.va[self.pos_order[i]],
@@ -528,12 +541,12 @@ class Results:
         fig, ax = self.make_portal_fig()
         for link in self.ordered_links:
             # plot link
-            ax.plot(self.plan.portals_mer[link, 0],
-                    self.plan.portals_mer[link, 1],
+            ax.plot(self.plan.portals_display_mer[link, 0],
+                    self.plan.portals_display_mer[link, 1],
                     linestyle='-', color=self.color)
             # add patch if this link completes a field
             for fld in self.plan.graph.edges[link]['fields']:
-                coords = [self.plan.portals_mer[i] for i in fld]
+                coords = [self.plan.portals_display_mer[i] for i in fld]
                 patch = Polygon(coords, facecolor=self.color,
                                 alpha=0.3, edgecolor='none')
                 ax.add_patch(patch)
@@ -590,8 +603,8 @@ class Results:
                                  "assignments".format(agent))
             portal_idx = ass['location']
             agents_last_pos.append(portal_idx)
-            xpos = self.plan.portals_mer[portal_idx, 0]
-            ypos = self.plan.portals_mer[portal_idx, 1]
+            xpos = self.plan.portals_display_mer[portal_idx, 0]
+            ypos = self.plan.portals_display_mer[portal_idx, 1]
             drawn_agents.append(
                 ax.text(xpos, ypos, 'A{0}'.format(agent+1),
                         bbox={'facecolor':'magenta', 'alpha':0.5,
@@ -635,19 +648,20 @@ class Results:
                 #
                 # Draw movement line
                 #
-                line, = ax.plot([self.plan.portals_mer[last_origin, 0],
-                                 self.plan.portals_mer[this_origin, 0]],
-                                [self.plan.portals_mer[last_origin, 1],
-                                 self.plan.portals_mer[this_origin, 1]],
-                                linestyle='--', color='magenta', lw=2)
+                line, = ax.plot(
+                    [self.plan.portals_display_mer[last_origin, 0],
+                     self.plan.portals_display_mer[this_origin, 0]],
+                    [self.plan.portals_display_mer[last_origin, 1],
+                     self.plan.portals_display_mer[this_origin, 1]],
+                    linestyle='--', color='magenta', lw=2)
                 drawn_lines.append(line)
                 #
                 # Update agent position
                 #
                 drawn_agents[ass['agent']].remove()
                 drawn_agents[ass['agent']] = \
-                    ax.text(self.plan.portals_mer[this_origin, 0],
-                            self.plan.portals_mer[this_origin, 1],
+                    ax.text(self.plan.portals_display_mer[this_origin, 0],
+                            self.plan.portals_display_mer[this_origin, 1],
                             'A{0}'.format(ass['agent']+1),
                             bbox={'facecolor':'magenta', 'alpha':0.5,
                                   'pad':1},
@@ -689,13 +703,13 @@ class Results:
             fields_drawn = []
             for ass in my_ass:
                 link = (ass['location'], ass['link'])
-                ax.plot(self.plan.portals_mer[link, 0],
-                        self.plan.portals_mer[link, 1],
+                ax.plot(self.plan.portals_display_mer[link, 0],
+                        self.plan.portals_display_mer[link, 1],
                         color=self.color, lw=2)
                 num_links += 1
                 num_ap += _AP_PER_LINK
                 for fld in self.plan.graph.edges[link]['fields']:
-                    coords = [self.plan.portals_mer[i] for i in fld]
+                    coords = [self.plan.portals_display_mer[i] for i in fld]
                     patch = Polygon(coords, facecolor='red',
                                     alpha=0.3, edgecolor='none')
                     fields_patches.append(patch)

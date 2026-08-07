@@ -93,7 +93,7 @@ def gnomonic_proj(LL):
     y = _R_EARTH*(cos_lat_centroid*sin_lat - sin_lat_centroid*cos_lat*np.cos(LL[:, 0]-lon_centroid))/cos_c
     return np.column_stack((x, y))
 
-def web_mercator_proj(LL):
+def web_mercator_proj(LL, image_size=640, max_zoom=20):
     """
     Convert positions on the surface of the Earth to (x,y) locations
     via the web mercator projection. Also return other useful things
@@ -102,6 +102,10 @@ def web_mercator_proj(LL):
     Inputs:
       LL :: (N,2) array of scalars
         The longitude and latitude of N points (radians)
+      image_size :: integer
+        Width and height of the square static map in pixels
+      max_zoom :: integer
+        Maximum zoom level supported by the selected map provider
 
     Returns: xy, zoom, center
       xy :: (N,2) array of scalars
@@ -129,8 +133,9 @@ def web_mercator_proj(LL):
     # than 640 pixels on both sides. That is the maximum size allowed
     # for free static maps API.
     #
-    for zoom in range(20, 0, -1):
-        if np.max(x*2.**zoom) < 640. and np.max(y*2.**zoom) < 640.:
+    for zoom in range(max_zoom, 0, -1):
+        if (np.max(x*2.**zoom) < image_size and
+                np.max(y*2.**zoom) < image_size):
             break
     x = x*2.**zoom
     y = y*2.**zoom
@@ -138,16 +143,19 @@ def web_mercator_proj(LL):
     # Now, center points such that there is equal padding left/right
     # and top/bottom
     #
-    xpad = (640. - np.max(x))/2.
-    ypad = (640. - np.max(y))/2.
+    xpad = (image_size - np.max(x))/2.
+    ypad = (image_size - np.max(y))/2.
     x += xpad
     y += ypad
     #
     # Get center position via inverse transformation at point 320, 320
     #
-    center_lon = np.pi/128. * ((320. - xpad)/2.**zoom + xmin) - np.pi
+    image_center = image_size / 2.
+    center_lon = np.pi/128. * (
+        (image_center - xpad)/2.**zoom + xmin) - np.pi
     center_lon = np.rad2deg(center_lon)
-    center_lat = np.pi - np.pi/128.*(ymax - (320. - ypad)/2.**zoom)
+    center_lat = np.pi - np.pi/128.*(
+        ymax - (image_center - ypad)/2.**zoom)
     center_lat = 2.*np.arctan(np.exp(center_lat)) - np.pi/2.
     center_lat = np.rad2deg(center_lat)
     return np.column_stack((x, y)), zoom, [center_lon, center_lat]

@@ -82,6 +82,15 @@ if __name__ == "__main__":
         '-r', '--res_colors', action='store_true',
         help='Use Resistance color scheme.')
     parser.add_argument(
+        '--map_provider', type=str, default='auto',
+        choices=('auto', 'none', 'google', 'amap'),
+        help=('Background map provider. Auto prefers AMap when its key '
+              'is set, then Google, then no background.'))
+    parser.add_argument(
+        '--amap_api_key', type=str, default=None,
+        help=('An AMap Web Service key. AMap uses an independent GCJ-02 '
+              'display layer and leaves planning coordinates unchanged.'))
+    parser.add_argument(
         '--google_api_key', type=str, default=None,
         help=('A Google Maps API key. If set, make '
               'plots on top of Google Maps background.'))

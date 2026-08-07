@@ -166,7 +166,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
              outdir='.', skip_plots=False, skip_step_plots=False,
              res_colors=False, google_api_key=None,
              google_api_secret=None, output_csv=False, verbose=False,
-             splitter_beam_width=8, route_candidate_plans=3):
+             splitter_beam_width=8, route_candidate_plans=3,
+             map_provider='auto', amap_api_key=None):
     """
     Given a portal list file, determine the optimal linking and
     fielding strategy to maximize AP, minimize the maximum number of
@@ -213,6 +214,13 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
       google_api_secret :: string
         If not None, use this as a signature secret for google maps.
         If None, do not use a google API signature.
+      map_provider :: string
+        Background map provider: auto, none, google, or amap. Auto uses
+        AMap when an AMap key is supplied, otherwise Google when a Google
+        key is supplied.
+      amap_api_key :: string
+        AMap Web Service key. AMap display coordinates are converted to
+        GCJ-02 without changing the WGS-84 planning coordinates.
       output_csv :: boolean
         If True, also output machine readable CSV files.
       verbose :: boolean
@@ -251,7 +259,9 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
     results = Results(plan, outdir=outdir, res_colors=res_colors,
                       google_api_key=google_api_key,
                       google_api_secret=google_api_secret,
-                      output_csv=output_csv,verbose=verbose)
+                      output_csv=output_csv, verbose=verbose,
+                      map_provider=map_provider,
+                      amap_api_key=amap_api_key)
     results.key_prep()
     results.ownership_prep()
     results.agent_key_prep()
