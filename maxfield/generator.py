@@ -28,6 +28,7 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 import copy
 import numpy as np
 from .fielder import Fielder
+from .direction import optimize_link_directions
 from .reorder import reorder_links_origin
 from .reorder import reorder_links_depends
 from .reorder import get_path_length
@@ -126,8 +127,14 @@ class Generator:
         #
         reorder_links_origin(graph)
         #
-        # Re-ordering may have altered fields and dependencies, so
-        # reset and re-determine
+        # Optimize all reversible link directions. This preserves the
+        # undirected field geometry and AP while minimizing the largest
+        # key shortage, subject to outbound-link limits.
+        #
+        graph.direction_optimization = optimize_link_directions(graph)
+        #
+        # Re-ordering and direction optimization may have altered fields
+        # and dependencies, so reset and re-determine
         #
         reset(graph)
         #
@@ -147,9 +154,8 @@ class Generator:
         #
         # Determine the maximum number of keys needed for any portal
         #
-        destination_portals = [link[1] for link in graph.edges]
         graph.max_keys = np.max([
-            destination_portals.count(i)-portal['keys']
+            graph.in_degree(i)-portal['keys']
             for i, portal in enumerate(self.plan.portals)])
         #
         # Save link and field numbers to graph

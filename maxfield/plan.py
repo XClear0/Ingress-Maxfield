@@ -39,6 +39,12 @@ _AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
 _AP_PER_LINK = 313
 _AP_PER_FIELD = 1250
 
+
+def _result_priority(result):
+    """Rank plans by AP, key pressure, then single-agent distance."""
+    return (-result.ap, result.max_keys, result.length)
+
+
 class Plan:
     """
     The Plan object handles the generation of the optimal fielding
@@ -111,8 +117,8 @@ class Plan:
     def optimize(self, num_field_iterations=100, num_cpus=1):
         """
         Generate many fielding plans and find the one that maximizes
-        AP, minimizes single-agent walking distance, 
-        and minimizes the number of required keys. The best graph is 
+        AP, minimizes the maximum number of required keys,
+        and minimizes single-agent walking distance. The best graph is
         saved to self.graph.
 
         Inputs:
@@ -164,17 +170,13 @@ class Plan:
                           format(time.time()-start_time))
                     print()
         #
-        # Get best plan, sorted by:
-        # max AP, min single agent distance, min keys
+        # Get best plan, prioritized by:
+        # max AP, min keys, min single agent distance
         #
         # N.B. Ideally we'd like to minimize the total build time,
         # but determining agent routes is too time consuming.
         #
-        best = sorted(results,
-                      key=lambda result: (-result.ap,      # max
-                                          result.length,   # min
-                                          result.max_keys))# min
-        self.graph = best[0]
+        self.graph = min(results, key=_result_priority)
         print("==============================")
         print("Maxfield Plan Results:")
         print("    portals         = {0}".

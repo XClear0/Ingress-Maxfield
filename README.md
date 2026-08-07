@@ -21,6 +21,12 @@ problem](https://en.wikipedia.org/wiki/Computational_complexity_theory).
 Maxfield simplifies the problem by *approximating* the ideal linking
 order: it generates many possible solutions and picks the best.
 
+For every generated field geometry, reversible links are oriented with an
+exact network-flow optimization. This minimizes the largest per-portal key
+shortage while respecting outbound-link limits, without changing the links,
+fields, or AP. Plans with equal AP are compared by key requirement first and
+single-agent walking distance second.
+
 Since Maxfield generates random, nearly-ideal linking plans, you will
 likely get a new plan every time you run the tool. Each plan will
 almost certainly have the maximum possible AP, but the linking order

@@ -42,6 +42,13 @@ class DeadendError(Exception):
         self.explain = message
 
 
+def outbound_limit(graph, portal):
+    """Return the maximum number of outbound links for a portal."""
+    if graph.nodes[portal]['sbul']:
+        return _OUTGOING_LIMIT_SBUL
+    return _OUTGOING_LIMIT
+
+
 def can_add_outbound(graph, portal):
     """
     Check if a link can be added outbound from a portal.
@@ -56,10 +63,7 @@ def can_add_outbound(graph, portal):
       can_add :: boolean
         True if we can add another outgoing link from portal
     """
-    max_out = _OUTGOING_LIMIT
-    if graph.nodes[portal]['sbul']:
-        max_out = _OUTGOING_LIMIT_SBUL
-    return graph.out_degree(portal) < max_out
+    return graph.out_degree(portal) < outbound_limit(graph, portal)
 
 
 def add_link(graph, portal1, portal2, reversible=False):
