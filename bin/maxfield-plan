@@ -57,13 +57,17 @@ if __name__ == "__main__":
         help=('Recursive splitter plans retained by beam search. '
               'Set to 0 for randomized splitters only.'))
     parser.add_argument(
+        '--route_candidate_plans', type=int, default=3,
+        help=('Equal-AP, equal-key field plans compared using actual '
+              'multi-agent completion time. Ignored with one agent.'))
+    parser.add_argument(
         '--max_route_solutions', type=int, default=1000,
-        help=('The maximum number of agent routes to '
-              'generate before selecting the best.'))
+        help=('Approximate total route-solution budget divided among '
+              'retained field plans.'))
     parser.add_argument(
         '--max_route_runtime', type=int, default=60,
-        help=('The maximum runtime of the agent '
-              'routing algorithm in seconds.'))
+        help=('Approximate total routing runtime in seconds, divided '
+              'among retained field plans.'))
     parser.add_argument(
         '-o', '--outdir', type=str, default='.',
         help=('The directory where results are '

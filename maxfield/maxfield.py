@@ -166,11 +166,11 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
              outdir='.', skip_plots=False, skip_step_plots=False,
              res_colors=False, google_api_key=None,
              google_api_secret=None, output_csv=False, verbose=False,
-             splitter_beam_width=8):
+             splitter_beam_width=8, route_candidate_plans=3):
     """
     Given a portal list file, determine the optimal linking and
     fielding strategy to maximize AP, minimize the maximum number of
-    keys needed, and minimize walking distance.
+    keys needed, and minimize actual operation completion time.
 
     Inputs:
       filename :: string
@@ -190,15 +190,14 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
       splitter_beam_width :: integer
         Number of recursive splitter plans retained during beam search.
         Set to 0 to use only randomized splitter selection.
+      route_candidate_plans :: integer
+        Number of equal-AP, equal-key plans evaluated using actual
+        multi-agent completion time. Ignored for single-agent operations.
       max_route_solutions :: integer
-        The maximum number of agent routing solutions to generate
-        before choosing the best. Once max_route_solutions or
-        max_route_runtime is reached, the best routing plan is
-        selected.
+        Approximate total solution budget divided among retained field plans.
       max_route_runtime :: integer
-        The maximum runtime of the agent routing algorithm (seconds).
-        Once max_route_solutions or max_route_runtime is reached, the
-        best routing plan is selected.
+        Approximate total routing runtime in seconds, divided among retained
+        field plans before selecting the fastest actual route.
       outdir :: string
         The directory where results are stored. Created if it doesn't
         exist. Default is current directory.
@@ -239,7 +238,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
     #
     plan.optimize(num_field_iterations=num_field_iterations,
                   num_cpus=num_cpus,
-                  splitter_beam_width=splitter_beam_width)
+                  splitter_beam_width=splitter_beam_width,
+                  route_candidate_plans=route_candidate_plans)
     #
     # Determine agent link assignments
     #

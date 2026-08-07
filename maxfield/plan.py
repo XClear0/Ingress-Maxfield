@@ -45,6 +45,43 @@ def _result_priority(result):
     return (-result.ap, result.max_keys, result.length)
 
 
+def _graph_route_signature(graph):
+    """Return the ordered directed links that determine route behavior."""
+    return tuple(sorted(
+        graph.edges,
+        key=lambda edge: graph.edges[edge]['order']))
+
+
+def _select_route_candidates(results, limit):
+    """Keep diverse max-AP/min-key plans for actual route evaluation."""
+    if limit < 1:
+        raise ValueError("route_candidate_plans must be at least 1")
+    results = [result for result in results if result.ap >= 0]
+    if not results:
+        raise ValueError("Field generation produced no valid plans")
+
+    best_ap = max(result.ap for result in results)
+    ap_candidates = [result for result in results
+                     if result.ap == best_ap]
+    best_keys = min(result.max_keys for result in ap_candidates)
+    eligible = sorted(
+        [result for result in ap_candidates
+         if result.max_keys == best_keys],
+        key=lambda result: result.length)
+
+    selected = []
+    signatures = set()
+    for result in eligible:
+        signature = _graph_route_signature(result)
+        if signature in signatures:
+            continue
+        signatures.add(signature)
+        selected.append(result)
+        if len(selected) == limit:
+            break
+    return selected
+
+
 class Plan:
     """
     The Plan object handles the generation of the optimal fielding
@@ -74,11 +111,13 @@ class Plan:
         self.num_agents = num_agents
         self.verbose = verbose
         self.splitter_beam_width = 8
+        self.route_candidate_plans = 1
         #
         # Storage for agent link assignments and total build time.
         #
         self.assignments = None
         self.build_time = np.inf
+        self.route_candidates = []
         #
         # Get portal coordinates
         #
@@ -116,12 +155,12 @@ class Plan:
             self.graph.nodes[i]['keys'] = portal['keys']
 
     def optimize(self, num_field_iterations=100, num_cpus=1,
-                 splitter_beam_width=8):
+                 splitter_beam_width=8, route_candidate_plans=3):
         """
-        Generate many fielding plans and find the one that maximizes
-        AP, minimizes the maximum number of required keys,
-        and minimizes single-agent walking distance. The best graph is
-        saved to self.graph.
+        Generate many fielding plans, retain those that maximize AP and
+        minimize the maximum number of required keys, then use single-agent
+        walking distance to build a bounded shortlist. Multi-agent routing
+        later selects the final graph by actual completion time.
 
         Inputs:
           num_field_iterations :: integer
@@ -136,6 +175,9 @@ class Plan:
           splitter_beam_width :: integer
             Number of recursive splitter plans retained during beam search.
             Set to 0 to use only randomized splitter selection.
+          route_candidate_plans :: integer
+            Number of equal-AP, equal-key field plans retained for actual
+            multi-agent route evaluation. Single-agent plans retain one.
 
         Returns: Nothing
         """
@@ -144,7 +186,10 @@ class Plan:
         #
         if splitter_beam_width < 0:
             raise ValueError("splitter_beam_width cannot be negative")
+        if route_candidate_plans < 1:
+            raise ValueError("route_candidate_plans must be at least 1")
         self.splitter_beam_width = splitter_beam_width
+        self.route_candidate_plans = route_candidate_plans
         generator = Generator(self)
         if num_cpus == 1:
             #
@@ -178,13 +223,14 @@ class Plan:
                           format(time.time()-start_time))
                     print()
         #
-        # Get best plan, prioritized by:
-        # max AP, min keys, min single agent distance
-        #
-        # N.B. Ideally we'd like to minimize the total build time,
-        # but determining agent routes is too time consuming.
-        #
-        self.graph = min(results, key=_result_priority)
+        # Retain a bounded, diverse shortlist with the best AP and key
+        # pressure. Multi-agent plans are selected later using actual routed
+        # completion time; single-agent distance remains the cheap prefilter.
+        candidate_limit = (route_candidate_plans
+                           if self.num_agents > 1 else 1)
+        self.route_candidates = _select_route_candidates(
+            results, candidate_limit)
+        self.graph = self.route_candidates[0]
         print("==============================")
         print("Maxfield Plan Results:")
         print("    portals         = {0}".
@@ -215,40 +261,76 @@ class Plan:
 
         Inputs:
           max_route_solutions :: integer
-            The maximum number of agent routing solutions to generate
-            before choosing the best. Once max_route_solutions or
-            max_route_runtime is reached, the best routing plan is
-            selected.
+            Approximate total solution budget, divided among retained field
+            plans before choosing the fastest actual route.
           max_route_runtime :: integer
-            The maximum runtime of the agent routing algorithm
-            (seconds). Once max_route_solutions or max_route_runtime
-            is reached, the best routing plan is selected.
+            Approximate total routing runtime in seconds, divided among
+            retained field plans.
 
         Returns: Nothing
         """
-        #
-        # Initialize router
-        #
-        router = Router(self.graph, self.portals_dists,
-                        self.num_agents,
-                        max_route_solutions=max_route_solutions,
-                        max_route_runtime=max_route_runtime)
-        #
-        # Optimize
-        #
+        candidates = self.route_candidates or [self.graph]
+        num_candidates = len(candidates)
+        route_solutions = max(1, max_route_solutions // num_candidates)
+        route_runtime = max(1, max_route_runtime // num_candidates)
+
         if self.verbose:
-            print("Optimizing agent link assignments.")
+            print("Optimizing agent link assignments for {0} field plan(s).".
+                  format(num_candidates))
             start = time.time()
-        assignments = router.route_agents()
-        if self.verbose and router.used_safe_fallback:
-            print("Optimized route failed validation; using a safe route.")
-            print("Validation error: {0}".format(router.validation_error))
+
+        routed_candidates = []
+        route_errors = []
+        for index, graph in enumerate(candidates):
+            router = Router(
+                graph, self.portals_dists, self.num_agents,
+                max_route_solutions=route_solutions,
+                max_route_runtime=route_runtime)
+            try:
+                assignments = router.route_agents()
+            except ValueError as error:
+                route_errors.append((index, str(error)))
+                continue
+            build_time = max(
+                assignment['depart'] for assignment in assignments)
+            routed_candidates.append({
+                'graph': graph,
+                'assignments': assignments,
+                'build_time': build_time,
+                'fallback': router.used_safe_fallback,
+                'validation_error': router.validation_error,
+                'index': index,
+            })
+            if self.verbose:
+                print("  candidate {0}: {1:.1f} minutes{2}".
+                      format(index + 1, build_time / 60.,
+                             " (safe fallback)"
+                             if router.used_safe_fallback else ""))
+
+        if not routed_candidates:
+            raise ValueError(
+                "No retained field plan produced a valid agent route: {0}".
+                format(route_errors))
+
+        best = min(
+            routed_candidates,
+            key=lambda result: (
+                result['build_time'], result['graph'].length,
+                result['index']))
+        self.graph = best['graph']
+        assignments = best['assignments']
+        self.build_time = best['build_time']
+
+        if self.verbose and best['fallback']:
+            print("Selected route uses the safe fallback.")
+            print("Validation error: {0}".
+                  format(best['validation_error']))
         if self.verbose:
             print("Route optimization runtime: {0:.1f} seconds".
                   format(time.time()-start))
             print()
             print("Total plan build time: {0:.1f} minutes".
-                  format(assignments[-1]['depart']/60.))
+                  format(self.build_time/60.))
             print()
         #
         # Route optimization may have changed the build order, so
@@ -261,3 +343,4 @@ class Plan:
         # Save attributes
         #
         self.assignments = assignments
+        self.route_candidates = [self.graph]

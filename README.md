@@ -45,6 +45,12 @@ Control Field is active. Longer links retain the original pre-field dependency.
 The final single- or multi-agent schedule is replayed against the planned field
 state so an invalid long link under an active field is never returned.
 
+For multi-agent operations, Maxfield retains a bounded shortlist containing
+only maximum-AP, minimum-key plans, routes each within the configured total
+routing budget, and selects the plan with the earliest actual completion time.
+Single-agent walking distance remains a fast shortlist prefilter rather than
+the final multi-agent objective.
+
 Since Maxfield generates random, nearly-ideal linking plans, you will
 likely get a new plan every time you run the tool. Each plan will
 almost certainly have the maximum possible AP, but the linking order
@@ -213,6 +219,7 @@ Get information about the maxfield parameters via `maxfield-plan --help`:
 usage: maxfield.py [-h] [--version] [-n NUM_AGENTS]
                    [--num_field_iterations NUM_FIELD_ITERATIONS] [-c NUM_CPUS]
                    [--splitter_beam_width SPLITTER_BEAM_WIDTH]
+                   [--route_candidate_plans ROUTE_CANDIDATE_PLANS]
                    [--max_route_solutions MAX_ROUTE_SOLUTIONS]
                    [--max_route_runtime MAX_ROUTE_RUNTIME] [-o OUTDIR]
                    [--skip_plots] [--skip_step_plots] [-r]
@@ -239,12 +246,16 @@ optional arguments:
   --splitter_beam_width SPLITTER_BEAM_WIDTH
                         Recursive splitter plans retained by beam search. Set
                         to 0 for randomized splitters only. (default: 8)
+  --route_candidate_plans ROUTE_CANDIDATE_PLANS
+                        Equal-AP, equal-key field plans compared using actual
+                        multi-agent completion time. Ignored with one agent.
+                        (default: 3)
   --max_route_solutions MAX_ROUTE_SOLUTIONS
-                        The maximum number of agent routes to generate before
-                        selecting the best. (default: 1000)
+                        Approximate total route-solution budget divided among
+                        retained field plans. (default: 1000)
   --max_route_runtime MAX_ROUTE_RUNTIME
-                        The maximum runtime of the agent routing algorithm in
-                        seconds. (default: 60)
+                        Approximate total routing runtime in seconds, divided
+                        among retained field plans. (default: 60)
   -o OUTDIR, --outdir OUTDIR
                         The directory where results are saved. Created if
                         necessary. (default: .)
