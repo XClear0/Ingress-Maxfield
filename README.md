@@ -283,6 +283,20 @@ Maxfield v4 is a Python 3 rewrite by Trey Wenger, based on the original concept
 and work by J. Peter Baker. This fork continues the algorithm and execution-rule
 work with an emphasis on maximum AP, low key pressure, and executable schedules.
 
+The following projects were reviewed as comparative algorithmic references
+during the analysis and optimization of this fork:
+
+- [Konano/Ingress-Field-Design](https://github.com/Konano/Ingress-Field-Design)
+  for its BAF, HCF, and multi-field strategy implementations and operational
+  fielding perspective.
+- [Nuullll/multi-field](https://github.com/Nuullll/multi-field) for its
+  mathematical treatment of perfect multi-fields, recursive subdivision,
+  key balancing, jet-link feasibility, and multi-agent planning.
+
+Their work informed the terminology, comparison criteria, and design analysis.
+The current Maxfield changes were implemented independently for this codebase;
+no source code was copied directly from either project.
+
 ## Codex usage disclosure
 
 This fork has been developed with assistance from

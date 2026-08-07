@@ -265,6 +265,16 @@ Maxfield v4 是 Trey Wenger 基于 J. Peter Baker 原始构想和工作的 Pytho
 重写版本。本分支继续优化算法和执行规则，重点关注最高 AP、较低 Key 压力和真正
 可执行的排程。
 
+在分析和优化本分支时，还将以下项目作为算法比较与研究参考：
+
+- [Konano/Ingress-Field-Design](https://github.com/Konano/Ingress-Field-Design)：
+  参考其 BAF、HCF 和多重策略实现，以及面向实际行动的场型设计思路。
+- [Nuullll/multi-field](https://github.com/Nuullll/multi-field)：参考其完美多重
+  数学模型、递归分割、Key 均衡、Jet Link 可执行性和多人规划研究。
+
+这些项目影响了本分支使用的术语、比较维度和设计分析。当前 Maxfield 修改均针对
+本代码库独立实现，没有直接复制上述两个项目的源代码。
+
 ## Codex 使用声明
 
 本分支在开发过程中使用了
