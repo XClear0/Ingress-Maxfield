@@ -96,7 +96,8 @@ def time_callback(origins_dists, count_cut_origins):
           time :: integer
             The walking time between the two portals (seconds)
             """
-        return origins_dists[from_node][to_node] / _WALKSPEED
+        return int(round(float(origins_dists[from_node][to_node]) /
+                         _WALKSPEED))
 
     #
     # Pre-compute total time.
@@ -124,9 +125,11 @@ def time_callback(origins_dists, count_cut_origins):
           time :: integer
             The total time (seconds)
         """
-        from_node = manager.IndexToNode(from_index)
-        to_node = manager.IndexToNode(to_index)
-        return _total_time[from_node][to_node]
+        # Recent OR-Tools releases pass int-like wrapper objects here.
+        # Cast explicitly so this callback works with old and new releases.
+        from_node = manager.IndexToNode(int(from_index))
+        to_node = manager.IndexToNode(int(to_index))
+        return int(_total_time[from_node][to_node])
 
     return time_evaluator
 
@@ -176,7 +179,186 @@ class Router:
                 zip(link_orders, list(self.graph.edges)))]
         self.ordered_origins = \
             [link[0] for link in self.ordered_links]
-        self.ordered_links_depends = [graph.edges[link]['depends'] for link in self.ordered_links]
+
+        # Fast lookup used when expanding the complete dependency graph.
+        self.link_indices = {
+            link: i for i, link in enumerate(self.ordered_links)
+        }
+        self.used_safe_fallback = False
+        self.validation_error = None
+
+    def prerequisite_links(self, link):
+        """
+        Expand all dependencies for a link into individual prerequisite
+        links. A tuple dependency names one link. A portal dependency means
+        that every link originating at that portal must be complete.
+        """
+        prerequisites = []
+        for dependency in self.graph.edges[link]['depends']:
+            if isinstance(dependency, tuple):
+                if dependency not in self.link_indices:
+                    raise ValueError(
+                        "Unknown link dependency {0} for {1}".
+                        format(dependency, link))
+                prerequisites.append(dependency)
+            else:
+                prerequisites.extend([
+                    candidate for candidate in self.ordered_links
+                    if candidate[0] == dependency
+                ])
+
+        # Preserve the original order while removing duplicates.
+        return list(dict.fromkeys(prerequisites))
+
+    def validate_assignments(self, assignments):
+        """
+        Validate a proposed route before it is returned to the caller.
+
+        The routing solver is only an optimizer; the operation still needs
+        to satisfy every link dependency and retain the field-generation
+        invariant that one link completes no more than two fields.
+        """
+        if len(assignments) != len(self.ordered_links):
+            raise ValueError(
+                "Route has {0} assignments for {1} links".
+                format(len(assignments), len(self.ordered_links)))
+
+        assignments_by_link = {}
+        assignment_order = {}
+        for order, assignment in enumerate(assignments):
+            link = (assignment['location'], assignment['link'])
+            if link in assignments_by_link:
+                raise ValueError("Link assigned more than once: {0}".
+                                 format(link))
+            assignments_by_link[link] = assignment
+            assignment_order[link] = order
+
+        missing = [link for link in self.ordered_links
+                   if link not in assignments_by_link]
+        if missing:
+            raise ValueError("Route is missing links: {0}".format(missing))
+
+        # Check the complete dependency graph, not just dependencies between
+        # adjacent groups of links.
+        for link in self.ordered_links:
+            assignment = assignments_by_link[link]
+            for prerequisite in self.prerequisite_links(link):
+                prerequisite_assignment = assignments_by_link[prerequisite]
+                required_start = prerequisite_assignment['depart']
+                if (prerequisite_assignment['agent'] !=
+                        assignment['agent']):
+                    required_start += _COMMTIME
+                if assignment['arrive'] < required_start:
+                    raise ValueError(
+                        "Link {0} starts at {1} before prerequisite {2} "
+                        "is ready at {3}".
+                        format(link, assignment['arrive'], prerequisite,
+                               required_start))
+
+        # Determine which link would complete every planned field under the
+        # proposed global assignment order. Ingress can create at most one
+        # field on either side of a link, so more than two is not a valid
+        # Maxfield execution order.
+        if hasattr(self.graph, 'firstgen_fields'):
+            completed_fields = {link: 0 for link in self.ordered_links}
+            fields = list(self.graph.firstgen_fields)
+            num_fields = 0
+            while fields:
+                field = fields.pop()
+                fields.extend(field.children)
+                vertices = field.vertices
+                field_links = []
+                for portal1, portal2 in ((vertices[0], vertices[1]),
+                                         (vertices[0], vertices[2]),
+                                         (vertices[1], vertices[2])):
+                    if self.graph.has_edge(portal1, portal2):
+                        field_links.append((portal1, portal2))
+                    elif self.graph.has_edge(portal2, portal1):
+                        field_links.append((portal2, portal1))
+                    else:
+                        raise ValueError(
+                            "Planned field {0} is missing an edge".
+                            format(vertices))
+                last_link = max(field_links,
+                                key=lambda candidate:
+                                assignment_order[candidate])
+                completed_fields[last_link] += 1
+                num_fields += 1
+
+            too_many = [(link, count)
+                        for link, count in completed_fields.items()
+                        if count > 2]
+            if too_many:
+                raise ValueError(
+                    "Route makes links complete more than two fields: {0}".
+                    format(too_many))
+            if (hasattr(self.graph, 'num_fields') and
+                    num_fields != self.graph.num_fields):
+                raise ValueError(
+                    "Route contains {0} planned fields, expected {1}".
+                    format(num_fields, self.graph.num_fields))
+
+        return True
+
+    def safe_route_agents(self):
+        """
+        Build a conservative multi-agent route in the original link order.
+
+        This is used only if the optimized route fails validation. Link
+        actions are serialized, but idle agents can travel and pre-position
+        while another agent is linking.
+        """
+        agent_locations = [None] * self.num_agents
+        agent_available = [0] * self.num_agents
+        assignments = []
+        assignments_by_link = {}
+        previous_depart = 0
+
+        for link in self.ordered_links:
+            origin = link[0]
+            prerequisites = self.prerequisite_links(link)
+            if any(prerequisite not in assignments_by_link
+                   for prerequisite in prerequisites):
+                raise ValueError(
+                    "Original link order does not satisfy dependencies for "
+                    "{0}".format(link))
+
+            choices = []
+            for agent in range(self.num_agents):
+                ready = agent_available[agent]
+                travel = 0
+                if agent_locations[agent] is not None:
+                    travel = int(round(float(self.portals_dists[
+                        agent_locations[agent], origin]) / _WALKSPEED))
+                    ready += travel
+
+                # Preserve the exact field-building order.
+                ready = max(ready, previous_depart)
+                for prerequisite in prerequisites:
+                    prerequisite_assignment = \
+                        assignments_by_link[prerequisite]
+                    prerequisite_ready = prerequisite_assignment['depart']
+                    if prerequisite_assignment['agent'] != agent:
+                        prerequisite_ready += _COMMTIME
+                    ready = max(ready, prerequisite_ready)
+                choices.append((ready, travel, agent))
+
+            arrive, _, agent = min(choices)
+            assignment = {
+                'agent': agent,
+                'location': origin,
+                'arrive': arrive,
+                'link': link[1],
+                'depart': arrive + _LINKTIME,
+            }
+            assignments.append(assignment)
+            assignments_by_link[link] = assignment
+            agent_locations[agent] = origin
+            agent_available[agent] = assignment['depart']
+            previous_depart = assignment['depart']
+
+        self.validate_assignments(assignments)
+        return assignments
 
     def route_agents(self):
         """
@@ -215,6 +397,7 @@ class Router:
                 assignments.append(
                     {'agent':0, 'location':location, 'arrive':arrive,
                      'link':link, 'depart':depart})
+            self.validate_assignments(assignments)
             return assignments
         #
         # If the same origin appears multiple times sequentially, we
@@ -282,48 +465,51 @@ class Router:
         time_dimension = routing.GetDimensionOrDie('time')
         time_dimension.SetGlobalSpanCostCoefficient(100)
         #
-        # Force order. If any of the links in the next group depend
-        # on any of the links in this group, then the next group can't
-        # be started until this one is finished. Otherwise, they can
-        # be built at the same time.
-        #
-        for i in range(1, len(origins_dists)-1):
-            # N.B. node i corresponds to count_cut_origins[i-1] since
-            # the later has no depot.
-            this_index = manager.NodeToIndex(i)
-            next_index = manager.NodeToIndex(i+1)
-            #
-            # Get dependencies
-            #
-            this_link = int(np.sum(count_cut_origins[:i-1]))
-            this_size = count_cut_origins[i-1]
-            next_link = int(np.sum(count_cut_origins[:i]))
-            next_size = count_cut_origins[i]
-            for linki in range(this_link, this_link+this_size):
-                for linkj in range(next_link, next_link+next_size):
-                    if ((self.ordered_links[linki] in
-                         self.ordered_links_depends[linkj]) or
-                        (self.ordered_links[linki][0] in
-                         self.ordered_links_depends[linkj])):
-                        # Dependency conflict
-                        break
-                else:
-                    # No conflict yet
-                    continue
-                # Dependency conflict
-                break
-            else:
-                # No conflict, so they can be started simultaneously
-                routing.solver().Add(
-                    (time_dimension.CumulVar(next_index) >=
-                     time_dimension.CumulVar(this_index)))
-                continue
-            # is a conflict, so next has to be after this is finished
-            # and communicated
+        # Preserve the generated groups as a non-decreasing topological
+        # order. Independent groups may still run at the same time.
+        for node in range(1, len(origins_dists)-1):
+            this_index = manager.NodeToIndex(node)
+            next_index = manager.NodeToIndex(node+1)
             routing.solver().Add(
-                (time_dimension.CumulVar(next_index) >
-                 (time_dimension.CumulVar(this_index) + 
-                  count_cut_origins[i-1]*_LINKTIME + _COMMTIME)))
+                time_dimension.CumulVar(next_index) >=
+                time_dimension.CumulVar(this_index))
+
+        # Map every individual link to its consecutive-origin group.
+        group_for_link = []
+        for group, size in enumerate(count_cut_origins):
+            group_for_link.extend([group] * size)
+
+        # Add the complete dependency DAG. The previous implementation only
+        # inspected adjacent groups, which allowed a link to start before a
+        # non-adjacent prerequisite had completed.
+        constrained_groups = set()
+        for link_index, link in enumerate(self.ordered_links):
+            dependent_group = group_for_link[link_index]
+            for prerequisite in self.prerequisite_links(link):
+                prerequisite_index = self.link_indices[prerequisite]
+                prerequisite_group = group_for_link[prerequisite_index]
+                if prerequisite_group == dependent_group:
+                    if prerequisite_index >= link_index:
+                        raise ValueError(
+                            "Invalid dependency order within origin group: "
+                            "{0} depends on {1}".
+                            format(link, prerequisite))
+                    continue
+
+                group_dependency = (prerequisite_group, dependent_group)
+                if group_dependency in constrained_groups:
+                    continue
+                constrained_groups.add(group_dependency)
+
+                prerequisite_node = manager.NodeToIndex(
+                    prerequisite_group + 1)
+                dependent_node = manager.NodeToIndex(dependent_group + 1)
+                prerequisite_duration = (
+                    count_cut_origins[prerequisite_group] * _LINKTIME)
+                routing.solver().Add(
+                    time_dimension.CumulVar(dependent_node) >=
+                    (time_dimension.CumulVar(prerequisite_node) +
+                     prerequisite_duration + _COMMTIME))
         #
         # Start immediately, and we're trying to minimize total time.
         #
@@ -402,7 +588,21 @@ class Router:
                 #
                 index = solution.Value(routing.NextVar(index))
         #
-        # Sort assignments by arrival time
+        # Sort assignments by arrival time, with deterministic tie breaking.
         #
-        assignments = sorted(assignments, key=lambda k: k['arrive'])
+        assignments = sorted(
+            assignments,
+            key=lambda assignment: (assignment['arrive'],
+                                    assignment['depart'],
+                                    assignment['agent']))
+
+        try:
+            self.validate_assignments(assignments)
+        except ValueError as error:
+            # Never return a fast-looking route that changes the intended
+            # fields or violates a prerequisite. Fall back to a conservative
+            # route that preserves the generator's original valid order.
+            self.used_safe_fallback = True
+            self.validation_error = str(error)
+            return self.safe_route_agents()
         return assignments

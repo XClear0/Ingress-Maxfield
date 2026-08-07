@@ -230,6 +230,9 @@ class Plan:
             print("Optimizing agent link assignments.")
             start = time.time()
         assignments = router.route_agents()
+        if self.verbose and router.used_safe_fallback:
+            print("Optimized route failed validation; using a safe route.")
+            print("Validation error: {0}".format(router.validation_error))
         if self.verbose:
             print("Route optimization runtime: {0:.1f} seconds".
                   format(time.time()-start))
