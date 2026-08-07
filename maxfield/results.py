@@ -158,14 +158,15 @@ class Results:
                 self.va[i] = 'bottom'
                 self.agent_va[i] = 'top'
 
-    def _set_display_coordinates(self, portals_ll, max_zoom=20):
+    def _set_display_coordinates(self, portals_ll, max_zoom=20,
+                                 world_size=256):
         """Set display-only coordinates without changing plan geometry."""
         self.plan.portals_display_ll = np.array(portals_ll, copy=True)
         (self.plan.portals_display_mer,
          self.plan.display_zoom,
          self.plan.display_LL_center) = geometry.web_mercator_proj(
              self.plan.portals_display_ll, image_size=640,
-             max_zoom=max_zoom)
+             max_zoom=max_zoom, world_size=world_size)
 
     def _setup_map(self):
         """Convert display coordinates and load the selected static map."""
@@ -180,7 +181,12 @@ class Results:
             if self.map_provider == 'amap':
                 display_ll = maps.convert_wgs84_to_gcj02(
                     original_ll, self.amap_api_key)
-                self._set_display_coordinates(display_ll, max_zoom=17)
+                # AMap static maps use a 512-pixel zoom-zero world. Using
+                # the 256-pixel Google scale compresses every overlay toward
+                # the image center and makes mainland-China portals appear
+                # offset from the base map.
+                self._set_display_coordinates(
+                    display_ll, max_zoom=17, world_size=512)
                 url = maps.amap_static_map_url(
                     self.plan.display_LL_center,
                     self.plan.display_zoom, self.amap_api_key)

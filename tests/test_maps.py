@@ -8,6 +8,7 @@ from unittest.mock import patch
 import networkx as nx
 import numpy as np
 
+from maxfield import geometry
 from maxfield import maps
 from maxfield.results import Results
 
@@ -63,6 +64,25 @@ class MapProviderTests(unittest.TestCase):
         self.assertEqual(query['zoom'], ['17'])
         self.assertEqual(query['size'], ['640*640'])
 
+    def test_amap_world_scale_matches_static_map_pixels(self):
+        portals_ll = np.deg2rad(np.array([
+            [121.481989, 31.269018],
+            [121.482565, 31.268522],
+        ]))
+
+        google_xy, google_zoom, google_center = \
+            geometry.web_mercator_proj(
+                portals_ll, max_zoom=17, world_size=256)
+        amap_xy, amap_zoom, amap_center = geometry.web_mercator_proj(
+            portals_ll, max_zoom=17, world_size=512)
+
+        self.assertEqual(amap_zoom, google_zoom)
+        np.testing.assert_allclose(amap_center, google_center, atol=1e-10)
+        np.testing.assert_allclose(
+            np.ptp(amap_xy, axis=0),
+            2.0 * np.ptp(google_xy, axis=0),
+            rtol=1e-10, atol=1e-10)
+
 
 class DisplayCoordinateLayerTests(unittest.TestCase):
     @staticmethod
@@ -100,6 +120,14 @@ class DisplayCoordinateLayerTests(unittest.TestCase):
         self.assertEqual(results.map_provider, 'amap')
         self.assertLessEqual(plan.display_zoom, 17)
         self.assertIsNotNone(results.image)
+        expected_xy, expected_zoom, expected_center = \
+            geometry.web_mercator_proj(
+                shifted_ll, image_size=640, max_zoom=17,
+                world_size=512)
+        np.testing.assert_allclose(plan.portals_display_mer, expected_xy)
+        self.assertEqual(plan.display_zoom, expected_zoom)
+        np.testing.assert_allclose(
+            plan.display_LL_center, expected_center)
 
     def test_conversion_failure_restores_wgs84_display_without_map(self):
         plan = self.make_plan()

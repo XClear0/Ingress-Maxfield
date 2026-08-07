@@ -93,7 +93,8 @@ def gnomonic_proj(LL):
     y = _R_EARTH*(cos_lat_centroid*sin_lat - sin_lat_centroid*cos_lat*np.cos(LL[:, 0]-lon_centroid))/cos_c
     return np.column_stack((x, y))
 
-def web_mercator_proj(LL, image_size=640, max_zoom=20):
+def web_mercator_proj(LL, image_size=640, max_zoom=20,
+                      world_size=256):
     """
     Convert positions on the surface of the Earth to (x,y) locations
     via the web mercator projection. Also return other useful things
@@ -106,6 +107,9 @@ def web_mercator_proj(LL, image_size=640, max_zoom=20):
         Width and height of the square static map in pixels
       max_zoom :: integer
         Maximum zoom level supported by the selected map provider
+      world_size :: integer
+        Pixel width of the provider's zoom-zero world. Google-style static
+        maps use 256 pixels; AMap static maps use 512 pixels.
 
     Returns: xy, zoom, center
       xy :: (N,2) array of scalars
@@ -119,8 +123,12 @@ def web_mercator_proj(LL, image_size=640, max_zoom=20):
     # Web-mercator projection for a 640x640 pixel image with origin
     # at lower-left corner.
     #
-    x = 256./(2.*np.pi) * (LL[:,0] + np.pi)
-    y = 256./(2.*np.pi) * (np.pi - np.log(np.tan(np.pi/4. + LL[:,1]/2.)))
+    if world_size <= 0:
+        raise ValueError("world_size must be positive")
+    world_scale = float(world_size)/(2.*np.pi)
+    x = world_scale * (LL[:,0] + np.pi)
+    y = world_scale * (
+        np.pi - np.log(np.tan(np.pi/4. + LL[:,1]/2.)))
     #
     # Set corner to (0,0) at bottom left.
     #
@@ -151,10 +159,11 @@ def web_mercator_proj(LL, image_size=640, max_zoom=20):
     # Get center position via inverse transformation at point 320, 320
     #
     image_center = image_size / 2.
-    center_lon = np.pi/128. * (
+    radians_per_pixel = 2.*np.pi/float(world_size)
+    center_lon = radians_per_pixel * (
         (image_center - xpad)/2.**zoom + xmin) - np.pi
     center_lon = np.rad2deg(center_lon)
-    center_lat = np.pi - np.pi/128.*(
+    center_lat = np.pi - radians_per_pixel*(
         ymax - (image_center - ypad)/2.**zoom)
     center_lat = 2.*np.arctan(np.exp(center_lat)) - np.pi/2.
     center_lat = np.rad2deg(center_lat)
