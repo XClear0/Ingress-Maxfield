@@ -88,6 +88,33 @@ docker run --rm `
 
 Results are written to the local `output/` directory.
 
+The image contains a copy of the source code from build time. After pulling or
+editing Maxfield, rebuild it before running again:
+
+```bash
+docker build -t maxfield .
+```
+
+To use your own portal file, place it inside the directory being mounted and
+use the exact same filename inside the container. For example, if
+`maxfield-portals.txt` is in the repository root:
+
+```powershell
+Test-Path .\maxfield-portals.txt
+
+docker run --rm `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/maxfield-portals.txt `
+  --num_agents 1 `
+  --num_cpus 0 `
+  --outdir /workspace/output `
+  --output_csv `
+  --verbose
+```
+
+`Test-Path` must print `True`. Host files outside the mounted directory are not
+visible in the container.
+
 ## Local installation
 
 Python 3.9 or newer is required. Python 3.12 in an isolated virtual environment
@@ -194,6 +221,10 @@ Rules:
 See [`example/example_portals.txt`](example/example_portals.txt) for a complete
 input file.
 
+To generate this file directly from IITC Draw Tools or Portal Bookmarks, use
+[Maxfield Portal Exporter](https://github.com/XClear0/Maxfield-Portal-Exporter),
+which can also include Key counts from C.O.R.E. Inventory.
+
 ## Map backgrounds and mainland China coordinates
 
 Maxfield supports no background, Google Maps, and AMap:
@@ -214,19 +245,72 @@ maxfield-plan portals.txt \
   --outdir output
 ```
 
+Docker with AMap on Linux or macOS:
+
+```bash
+export AMAP_API_KEY="your-web-service-key"
+
+docker run --rm \
+  -v "$PWD:/workspace" \
+  maxfield /workspace/maxfield-portals.txt \
+  --num_agents 1 \
+  --num_cpus 0 \
+  --map_provider amap \
+  --amap_api_key "$AMAP_API_KEY" \
+  --outdir /workspace/output \
+  --output_csv \
+  --verbose
+```
+
+Docker with AMap on PowerShell:
+
+```powershell
+$env:AMAP_API_KEY = "your-web-service-key"
+
+docker run --rm `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/maxfield-portals.txt `
+  --num_agents 1 `
+  --num_cpus 0 `
+  --map_provider amap `
+  --amap_api_key $env:AMAP_API_KEY `
+  --outdir /workspace/output `
+  --output_csv `
+  --verbose
+```
+
+Do not commit the API key or write it into the portal file.
+
 The conversion is deliberately display-only:
 
 ```text
 WGS-84 portal coordinates
 ├── planning layer: geometry, distances, link legality, routing
-└── display layer: WGS-84 → GCJ-02 → AMap static map
+└── display layer: WGS-84 → GCJ-02 → AMap pixel projection → static map
 ```
+
+All overlays—including portal markers, links, fields, and animation frames—use
+the independent display layer. AMap uses its own 512-pixel Web Mercator world
+scale, while Google-style maps use 256 pixels. Keeping that provider-specific
+pixel scale separate prevents overlays from being compressed toward the center
+of an AMap static image. Neither conversion nor display projection changes AP,
+keys, distances, link legality, or routing.
 
 If coordinate conversion or map loading fails, Maxfield falls back to no
 background instead of drawing a shifted map. See the official AMap
 [coordinate conversion](https://lbs.amap.com/api/webservice/guide/api/convert)
 and [static map](https://lbs.amap.com/api/webservice/guide/api/staticmaps/)
 documentation for API setup and quotas.
+
+### Map and Docker troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| `FileNotFoundError: /workspace/...` | Confirm the host file exists, is inside the mounted directory, and uses exactly the same spelling, hyphens, and extension as the container path. |
+| `Unable to load amap map` or no background | Use an AMap **Web Service** key, check its quota and network access, and rerun with `--verbose`. Maxfield deliberately continues without a background when the provider request fails. |
+| Portals are displaced by several hundred meters in one direction | Intel URLs are expected to contain original WGS-84 portal coordinates. Do not pre-convert the input to GCJ-02; doing so would apply the China offset twice. |
+| Portals are compressed toward the image center | Rebuild the Docker image so it contains the current AMap 512-pixel projection fix: `docker build -t maxfield .`. Merely mounting the repository does not replace the package installed in an old image. |
+| A portal differs slightly from an AMap POI label | The portal coordinate comes from the Intel URL, while the label is AMap's separate POI data. Compare against the exact portal location rather than a nearby label or building centroid. |
 
 ## How plan selection works
 

@@ -82,6 +82,30 @@ docker run --rm `
 
 结果会写入本地 `output/` 目录。
 
+镜像中保存的是构建时的代码副本。拉取或修改 Maxfield 后，需要重新构建镜像再运行：
+
+```bash
+docker build -t maxfield .
+```
+
+使用自己的 Portal 文件时，应将文件放在被挂载的目录内，并保证容器路径中的文件名
+完全一致。例如，仓库根目录存在 `maxfield-portals.txt` 时：
+
+```powershell
+Test-Path .\maxfield-portals.txt
+
+docker run --rm `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/maxfield-portals.txt `
+  --num_agents 1 `
+  --num_cpus 0 `
+  --outdir /workspace/output `
+  --output_csv `
+  --verbose
+```
+
+`Test-Path` 必须输出 `True`。宿主机上位于挂载目录之外的文件无法被容器访问。
+
 ## 本地安装
 
 项目要求 Python 3.9 或更高版本。建议在独立虚拟环境中使用 Python 3.12，这与
@@ -185,6 +209,10 @@ Portal Charlie; https://intel.ingress.com/intel?ll=39.920000,116.410000&z=18&pll
 
 完整输入示例见 [`example/example_portals.txt`](example/example_portals.txt)。
 
+可以使用 [Maxfield Portal Exporter](https://github.com/XClear0/Maxfield-Portal-Exporter)
+直接从 IITC Draw Tools 或 Portal Bookmarks 生成该文件，并可加入 C.O.R.E.
+Inventory 中的 Key 数量。
+
 ## 地图底图与中国大陆坐标
 
 Maxfield 支持无底图、Google Maps 和高德地图：
@@ -205,18 +233,69 @@ maxfield-plan portals.txt \
   --outdir output
 ```
 
+Linux 或 macOS 中使用 Docker 与高德地图：
+
+```bash
+export AMAP_API_KEY="your-web-service-key"
+
+docker run --rm \
+  -v "$PWD:/workspace" \
+  maxfield /workspace/maxfield-portals.txt \
+  --num_agents 1 \
+  --num_cpus 0 \
+  --map_provider amap \
+  --amap_api_key "$AMAP_API_KEY" \
+  --outdir /workspace/output \
+  --output_csv \
+  --verbose
+```
+
+PowerShell 中使用 Docker 与高德地图：
+
+```powershell
+$env:AMAP_API_KEY = "your-web-service-key"
+
+docker run --rm `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/maxfield-portals.txt `
+  --num_agents 1 `
+  --num_cpus 0 `
+  --map_provider amap `
+  --amap_api_key $env:AMAP_API_KEY `
+  --outdir /workspace/output `
+  --output_csv `
+  --verbose
+```
+
+不要把 API Key 提交到仓库，也不要将其写入 Portal 文件。
+
 坐标转换只影响显示，不参与算法：
 
 ```text
 WGS-84 Portal 原始坐标
 ├── 规划层：场型、距离、Link 合法性、路线
-└── 显示层：WGS-84 → GCJ-02 → 高德静态地图
+└── 显示层：WGS-84 → GCJ-02 → 高德像素投影 → 静态地图
 ```
+
+Portal 标记、Link、Field 和动画帧均使用这套独立显示层。高德静态地图采用自己的
+512 像素 Web Mercator 世界尺度，Google 风格地图使用 256 像素。区分服务商的
+像素尺度，可避免覆盖层在高德静态图上向图心压缩。坐标转换和显示投影都不会改变
+AP、Key、距离、Link 合法性或路线计算。
 
 坐标转换或底图加载失败时，Maxfield 会取消底图，而不是继续输出错位地图。API
 配置与配额信息请参考高德官方的
 [坐标转换文档](https://lbs.amap.com/api/webservice/guide/api/convert)和
 [静态地图文档](https://lbs.amap.com/api/webservice/guide/api/staticmaps/)。
+
+### 地图与 Docker 故障排查
+
+| 现象 | 检查方法 |
+| --- | --- |
+| `FileNotFoundError: /workspace/...` | 确认宿主机文件真实存在且位于挂载目录内；容器路径中的拼写、连字符和扩展名必须与实际文件完全一致。 |
+| `Unable to load amap map` 或没有底图 | 使用高德 **Web 服务** Key，检查配额和网络，并通过 `--verbose` 查看信息。服务请求失败时 Maxfield 会按设计取消底图并继续运行。 |
+| Portal 整体向同一方向偏移数百米 | Intel URL 应提供原始 WGS-84 Portal 坐标。不要预先转换为 GCJ-02，否则会重复叠加国内坐标偏移。 |
+| Portal 向图像中心压缩 | 运行 `docker build -t maxfield .`，确保镜像包含当前的高德 512 像素投影修复。仅挂载仓库不会替换旧镜像内已经安装的包。 |
+| Portal 与附近的高德 POI 标签有少量差异 | Portal 坐标来自 Intel URL，标签则来自高德独立的 POI 数据。应对比 Portal 的精确位置，而不是附近标签或建筑中心点。 |
 
 ## 方案如何选择
 
