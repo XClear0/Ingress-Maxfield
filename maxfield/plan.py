@@ -256,7 +256,7 @@ class Plan:
         #
         for i, ass in enumerate(assignments):
             self.graph.edges[ass['location'],ass['link']]['order'] = i
-        reset(self.graph)
+        reset(self.graph, self.portals_dists)
         #
         # Save attributes
         #

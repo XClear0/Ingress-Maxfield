@@ -28,6 +28,8 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 import itertools
 import numpy as np
 
+from .rules import link_allowed_under_field
+
 _OUTGOING_LIMIT = 8
 _OUTGOING_LIMIT_SBUL = 24  # assume deployed with two SBULs
 
@@ -378,13 +380,20 @@ class Field:
             self.children[1].build_final_links(graph, portals_gno)
             self.children[2].build_final_links(graph, portals_gno)
 
-    def assign_fields_to_links(self, graph):
+    def assign_fields_to_links(self, graph, portals_dists=None):
         """
         For each link in this field and its children, assign the list
         of fields that the link completes. Also assign dependencies
         to the links.
 
-        Inputs: None
+        Inputs:
+          graph :: networkx.DiGraph object
+            The graph for this plan
+          portals_dists :: (N,N) array of scalars or None
+            Portal distances in meters. When supplied, outbound links
+            shorter than the link-under-field limit do not need to precede
+            the containing field. None retains the legacy conservative
+            dependency behavior.
 
         Returns: Nothing
         """
@@ -424,9 +433,23 @@ class Field:
         # Assign fields to childrens' links
         #
         for child in self.children:
-            child.assign_fields_to_links(graph)
+            child.assign_fields_to_links(graph, portals_dists)
         #
         # All links starting from within this field have to be
         # completed first
         #
-        graph.edges[lastlink]['depends'].extend(self.contents)
+        if portals_dists is None:
+            graph.edges[lastlink]['depends'].extend(self.contents)
+        else:
+            # A Portal under a Control Field may now originate links shorter
+            # than 2,000 m. Retain a per-link prerequisite only for outbound
+            # links that are too long to use that rule. This is deliberately
+            # directional: an inbound link does not originate at the Portal
+            # contained by this field.
+            long_outbound_links = []
+            for portal in self.contents:
+                for target in graph.successors(portal):
+                    if not link_allowed_under_field(
+                            portals_dists[portal, target]):
+                        long_outbound_links.append((portal, target))
+            graph.edges[lastlink]['depends'].extend(long_outbound_links)

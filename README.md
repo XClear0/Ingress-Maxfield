@@ -39,6 +39,12 @@ maximum-AP geometries favor lower observed key and outbound-link pressure.
 Invalid trials are discarded without changing the live plan, and randomized
 construction remains available as a fallback.
 
+Link ordering follows the current Ingress link-under-field rule: an outbound
+link strictly shorter than 2,000 meters may be scheduled after its containing
+Control Field is active. Longer links retain the original pre-field dependency.
+The final single- or multi-agent schedule is replayed against the planned field
+state so an invalid long link under an active field is never returned.
+
 Since Maxfield generates random, nearly-ideal linking plans, you will
 likely get a new plan every time you run the tool. Each plan will
 almost certainly have the maximum possible AP, but the linking order

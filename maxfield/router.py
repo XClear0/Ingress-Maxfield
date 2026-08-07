@@ -31,6 +31,8 @@ import numpy as np
 from ortools.constraint_solver import pywrapcp
 from ortools.constraint_solver import routing_enums_pb2
 
+from .rules import link_allowed_under_field
+
 # walking speed (m/s)
 _WALKSPEED = 1
 
@@ -210,6 +212,67 @@ class Router:
         # Preserve the original order while removing duplicates.
         return list(dict.fromkeys(prerequisites))
 
+    def planned_field_states(self):
+        """Return planned fields with their interiors and three edges."""
+        if not hasattr(self.graph, 'firstgen_fields'):
+            return []
+
+        states = []
+        fields = list(self.graph.firstgen_fields)
+        while fields:
+            field = fields.pop()
+            fields.extend(field.children)
+            vertices = tuple(field.vertices)
+            edges = frozenset([
+                frozenset((vertices[0], vertices[1])),
+                frozenset((vertices[0], vertices[2])),
+                frozenset((vertices[1], vertices[2])),
+            ])
+            states.append({
+                'vertices': vertices,
+                'contents': frozenset(field.contents),
+                'edges': edges,
+            })
+        return states
+
+    def validate_links_under_fields(self, assignments):
+        """Replay a schedule and enforce the current under-field rule.
+
+        A field becomes active as soon as all three of its links have
+        completed. A later link whose origin is strictly inside any active
+        field must be shorter than 2,000 meters. Fields are never destroyed
+        by a Maxfield plan, so the active set only grows during replay.
+        """
+        field_states = self.planned_field_states()
+        if not field_states:
+            return True
+
+        completed_links = set()
+        execution_order = sorted(
+            enumerate(assignments),
+            key=lambda item: (item[1]['depart'], item[1]['arrive'], item[0]))
+
+        for _, assignment in execution_order:
+            link = (assignment['location'], assignment['link'])
+            origin = link[0]
+            active_containing_fields = [
+                state['vertices'] for state in field_states
+                if (origin in state['contents'] and
+                    state['edges'].issubset(completed_links))
+            ]
+            if (active_containing_fields and
+                    not link_allowed_under_field(
+                        self.portals_dists[link])):
+                raise ValueError(
+                    "Link {0} is {1} m and originates under active "
+                    "field(s) {2}; links under fields must be shorter "
+                    "than 2000 m".
+                    format(link, self.portals_dists[link],
+                           active_containing_fields))
+            completed_links.add(frozenset(link))
+
+        return True
+
     def validate_assignments(self, assignments):
         """
         Validate a proposed route before it is returned to the caller.
@@ -254,6 +317,11 @@ class Router:
                         "is ready at {3}".
                         format(link, assignment['arrive'], prerequisite,
                                required_start))
+
+        # Dependencies are intentionally relaxed for short links that may be
+        # thrown under an active field. Replay the actual timing so a route
+        # can never use that relaxation for a link at or above 2,000 m.
+        self.validate_links_under_fields(assignments)
 
         # Determine which link would complete every planned field under the
         # proposed global assignment order. Ingress can create at most one

@@ -41,7 +41,7 @@ _AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
 _AP_PER_LINK = 313
 _AP_PER_FIELD = 1250
 
-def reset(graph):
+def reset(graph, portals_dists=None):
     """
     After re-ordering links in the plan, we must reset the
     link field assignments and dependencies.
@@ -49,6 +49,8 @@ def reset(graph):
     Inputs:
       graph :: networkx.DiGraph object
         The graph we are resetting
+      portals_dists :: (N,N) array of scalars or None
+        Portal distances used to apply the link-under-field rule.
 
     Returns: Nothing
     """
@@ -56,7 +58,7 @@ def reset(graph):
         graph.edges[link]['depends'] = []
         graph.edges[link]['fields'] = []
     for fld in graph.firstgen_fields:
-        fld.assign_fields_to_links(graph)
+        fld.assign_fields_to_links(graph, portals_dists)
 
 class Generator:
     """
@@ -122,7 +124,8 @@ class Generator:
         # Assign fields and link dependencies to all links in graph
         #
         for fld in graph.firstgen_fields:
-            fld.assign_fields_to_links(graph)
+            fld.assign_fields_to_links(
+                graph, self.plan.portals_dists)
         #
         # Re-arrange links to minimize build time by grouping links with
         # common origins.
@@ -138,7 +141,7 @@ class Generator:
         # Re-ordering and direction optimization may have altered fields
         # and dependencies, so reset and re-determine
         #
-        reset(graph)
+        reset(graph, self.plan.portals_dists)
         #
         # Re-arrange links to minimize build time by moving blocks
         # of links around. Do so until there is no further
@@ -151,7 +154,7 @@ class Generator:
             # Re-ordering may have altered fields and dependencies, so
             # reset and re-determine
             #
-            reset(graph)
+            reset(graph, self.plan.portals_dists)
             num_tries += 1
         #
         # Determine the maximum number of keys needed for any portal
