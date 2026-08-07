@@ -259,12 +259,14 @@ class Field:
                     (sbary + tbary < 2.*area*sign)):
                 self.contents.append(i)
 
-    def split(self):
+    def split(self, splitter=None):
         """
-        Split this field on random interior portal, and update
-        self.splitter and self.children.
+        Split this field on an interior portal, and update self.splitter
+        and self.children. Choose randomly when no splitter is supplied.
 
-        Inputs: Nothing
+        Inputs:
+          splitter :: integer or None
+            Interior portal to use. If None, choose one randomly.
 
         Returns: Nothing
         """
@@ -273,7 +275,10 @@ class Field:
         #
         if not self.contents:
             return
-        self.splitter = np.random.choice(self.contents)
+        if splitter is not None and splitter not in self.contents:
+            raise ValueError("Splitter is not inside this field.")
+        self.splitter = (np.random.choice(self.contents)
+                         if splitter is None else splitter)
         #
         # Generate children
         #
@@ -317,7 +322,8 @@ class Field:
         #
         if not self.contents:
             self.get_contents(portals_gno)
-        self.split()
+        if self.splitter is None:
+            self.split()
         #
         # If no children, add reversible edge
         #

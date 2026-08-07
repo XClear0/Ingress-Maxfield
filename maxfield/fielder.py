@@ -27,15 +27,21 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 
 import numpy as np
 from .field import Field, DeadendError
+from .splitter import plan_field_splits
 
 # Number of attempts to complete a field in the event of a deadend
 _N_FIELD_ATTEMPTS = 100
+
+# Default number of recursive splitter trees retained at each beam step.
+_DEFAULT_SPLITTER_BEAM_WIDTH = 8
+
 
 class Fielder:
     """
     The Fielder object handles the field generation for a plan.
     """
-    def __init__(self, graph, portals_gno):
+    def __init__(self, graph, portals_gno,
+                 splitter_beam_width=_DEFAULT_SPLITTER_BEAM_WIDTH):
         """
         Create a new Fielder object.
 
@@ -44,6 +50,9 @@ class Fielder:
             The graph we are fielding
           portals_gno :: (N,2) array of scalars
             The gnomonic projection coordinates of N portals
+          splitter_beam_width :: integer
+            Number of recursive splitter plans retained during beam search.
+            Set to 0 to use only randomized splitter selection.
 
         Returns: fielder
           fielder :: fielder.Fielder object
@@ -51,6 +60,7 @@ class Fielder:
         """
         self.graph = graph
         self.portals_gno = portals_gno
+        self.splitter_beam_width = splitter_beam_width
 
     def reset(self, num_links, num_firstgen):
         """
@@ -123,11 +133,21 @@ class Fielder:
             #
             vertices = np.random.permutation(
                 perim_portals[[i, i-1, (i+1)%num_perim]])
-            fld = Field(vertices, exterior=True)
+            fld_template = Field(vertices, exterior=True)
+            beam_fields = plan_field_splits(
+                fld_template, self.graph, self.portals_gno,
+                beam_width=self.splitter_beam_width)
             #
             # Try to build fields within this field
             #
-            for _ in range(_N_FIELD_ATTEMPTS):
+            for attempt in range(_N_FIELD_ATTEMPTS):
+                # Try the best complete beam plans first. If link-direction
+                # constraints reject all of them, retain the original random
+                # construction as a robust fallback.
+                if attempt < len(beam_fields):
+                    fld = beam_fields[attempt]
+                else:
+                    fld = Field(vertices, exterior=True)
                 try:
                     fld.build_links(
                         self.graph, self.portals_gno)

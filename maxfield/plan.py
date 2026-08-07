@@ -73,6 +73,7 @@ class Plan:
         self.portals = portals
         self.num_agents = num_agents
         self.verbose = verbose
+        self.splitter_beam_width = 8
         #
         # Storage for agent link assignments and total build time.
         #
@@ -114,7 +115,8 @@ class Plan:
             self.graph.nodes[i]['sbul'] = portal['sbul']
             self.graph.nodes[i]['keys'] = portal['keys']
 
-    def optimize(self, num_field_iterations=100, num_cpus=1):
+    def optimize(self, num_field_iterations=100, num_cpus=1,
+                 splitter_beam_width=8):
         """
         Generate many fielding plans and find the one that maximizes
         AP, minimizes the maximum number of required keys,
@@ -131,12 +133,18 @@ class Plan:
             If 1, do not use multiprocessing.
             If < 1, use maximum available CPUs.
             Otherwise, use this many CPUs.
+          splitter_beam_width :: integer
+            Number of recursive splitter plans retained during beam search.
+            Set to 0 to use only randomized splitter selection.
 
         Returns: Nothing
         """
         #
         # Generate many field plans using a Generator
         #
+        if splitter_beam_width < 0:
+            raise ValueError("splitter_beam_width cannot be negative")
+        self.splitter_beam_width = splitter_beam_width
         generator = Generator(self)
         if num_cpus == 1:
             #

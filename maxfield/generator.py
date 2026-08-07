@@ -104,7 +104,9 @@ class Generator:
         #
         # Initialize fielder
         #
-        fielder = Fielder(graph, self.plan.portals_gno)
+        fielder = Fielder(
+            graph, self.plan.portals_gno,
+            splitter_beam_width=self.plan.splitter_beam_width)
         #
         # Attempt to generate fields to fill the graph
         #

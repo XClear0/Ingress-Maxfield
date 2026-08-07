@@ -165,11 +165,12 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
              max_route_runtime=60,
              outdir='.', skip_plots=False, skip_step_plots=False,
              res_colors=False, google_api_key=None,
-             google_api_secret=None, output_csv=False, verbose=False):
+             google_api_secret=None, output_csv=False, verbose=False,
+             splitter_beam_width=8):
     """
     Given a portal list file, determine the optimal linking and
-    fielding strategy to maximize AP, minimize walking distance, and
-    minimize the number of keys needed.
+    fielding strategy to maximize AP, minimize the maximum number of
+    keys needed, and minimize walking distance.
 
     Inputs:
       filename :: string
@@ -177,7 +178,7 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
       num_agents :: integer
         The number of agents in this fielding operation
       num_field_iterations :: integer
-        The number of random field plans to generate before choosing
+        The number of field-plan candidates to generate before choosing
         the best. A larger number of iterations will mean the plan is
         more likely, or closer to, optimal, but it also increases
         runtime.
@@ -186,6 +187,9 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
         If 1, do not use multiprocessing.
         If < 1, use maximum available CPUs.
         Otherwise, use this many CPUs.
+      splitter_beam_width :: integer
+        Number of recursive splitter plans retained during beam search.
+        Set to 0 to use only randomized splitter selection.
       max_route_solutions :: integer
         The maximum number of agent routing solutions to generate
         before choosing the best. Once max_route_solutions or
@@ -234,7 +238,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=1000,
     # Optimize Plan
     #
     plan.optimize(num_field_iterations=num_field_iterations,
-                  num_cpus=num_cpus)
+                  num_cpus=num_cpus,
+                  splitter_beam_width=splitter_beam_width)
     #
     # Determine agent link assignments
     #

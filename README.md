@@ -27,6 +27,11 @@ shortage while respecting outbound-link limits, without changing the links,
 fields, or AP. Plans with equal AP are compared by key requirement first and
 single-agent walking distance second.
 
+Recursive interior splitters are selected with a bounded beam search. The
+search favors low portal degree, low estimated key pressure, and balanced
+child triangles, then falls back to the original randomized construction if
+the retained trees cannot satisfy link-direction constraints.
+
 Since Maxfield generates random, nearly-ideal linking plans, you will
 likely get a new plan every time you run the tool. Each plan will
 almost certainly have the maximum possible AP, but the linking order
@@ -194,6 +199,7 @@ Get information about the maxfield parameters via `maxfield-plan --help`:
 ```
 usage: maxfield.py [-h] [--version] [-n NUM_AGENTS]
                    [--num_field_iterations NUM_FIELD_ITERATIONS] [-c NUM_CPUS]
+                   [--splitter_beam_width SPLITTER_BEAM_WIDTH]
                    [--max_route_solutions MAX_ROUTE_SOLUTIONS]
                    [--max_route_runtime MAX_ROUTE_RUNTIME] [-o OUTDIR]
                    [--skip_plots] [--skip_step_plots] [-r]
@@ -212,11 +218,14 @@ optional arguments:
   -n NUM_AGENTS, --num_agents NUM_AGENTS
                         The number of agents in the operation. (default: 1)
   --num_field_iterations NUM_FIELD_ITERATIONS
-                        The number of random field plans to generate before
+                        The number of field-plan candidates to generate before
                         selecting the best. (default: 1000)
   -c NUM_CPUS, --num_cpus NUM_CPUS
                         The number of CPUs used to generate field plans. If
                         <1, use maximum. (default: 1)
+  --splitter_beam_width SPLITTER_BEAM_WIDTH
+                        Recursive splitter plans retained by beam search. Set
+                        to 0 for randomized splitters only. (default: 8)
   --max_route_solutions MAX_ROUTE_SOLUTIONS
                         The maximum number of agent routes to generate before
                         selecting the best. (default: 1000)
