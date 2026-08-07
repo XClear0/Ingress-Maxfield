@@ -44,7 +44,9 @@
 
 ## 使用 Docker 快速开始
 
-Docker 是运行当前依赖组合最稳定、最容易复现的方式。
+Docker 是运行当前依赖组合最稳定、最容易复现的方式。Docker 使用
+`constraints.txt` 固定 Python 包版本，`pyproject.toml` 则保留普通安装所需的
+兼容版本范围。
 
 ```bash
 git clone https://github.com/XClear0/maxfield.git
@@ -82,8 +84,9 @@ docker run --rm `
 
 ## 本地安装
 
-建议在独立虚拟环境中使用 Python 3.9，这与 Docker 镜像保持一致。生成逐步 GIF
-还需要安装 [`gifsicle`](https://www.lcdf.org/gifsicle/) 可执行程序。
+项目要求 Python 3.9 或更高版本。建议在独立虚拟环境中使用 Python 3.12，这与
+Docker 镜像保持一致。生成逐步 GIF 还需要安装
+[`gifsicle`](https://www.lcdf.org/gifsicle/) 可执行程序。
 
 创建虚拟环境：
 

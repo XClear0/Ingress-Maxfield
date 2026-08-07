@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maxfield"
+version = "4.0"
+description = "Ingress linking and fielding strategy generator"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "GPL-3.0-or-later"
+authors = [
+  { name = "Trey V. Wenger", email = "tvwenger@gmail.com" },
+]
+keywords = ["ingress", "fielding", "routing", "optimization"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Games/Entertainment",
+]
+dependencies = [
+  "numpy>=2.0.2,<3",
+  "networkx>=3.2,<4",
+  "scipy>=1.11,<2",
+  "ortools>=9.15,<9.16",
+  "matplotlib>=3.8,<4",
+  "imageio>=2.31,<3",
+  "pygifsicle>=1.1,<2",
+]
+
+[project.urls]
+Repository = "https://github.com/XClear0/maxfield"
+Issues = "https://github.com/XClear0/maxfield/issues"
+
+[project.scripts]
+maxfield-plan = "maxfield.cli:main"
+
+[tool.setuptools]
+packages = ["maxfield"]

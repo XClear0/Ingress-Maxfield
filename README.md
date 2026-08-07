@@ -50,7 +50,9 @@ link geometries or routes with the same AP and key requirement.
 
 ## Quick start with Docker
 
-Docker is the most reproducible way to run the current dependency set.
+Docker is the most reproducible way to run the current dependency set. Its
+Python packages are pinned in `constraints.txt`, while `pyproject.toml` keeps
+the broader compatibility ranges used by normal package installation.
 
 ```bash
 git clone https://github.com/XClear0/maxfield.git
@@ -88,9 +90,9 @@ Results are written to the local `output/` directory.
 
 ## Local installation
 
-Python 3.9 in an isolated virtual environment is recommended because it
-matches the Docker image. Step-by-step GIF generation also requires the
-[`gifsicle`](https://www.lcdf.org/gifsicle/) executable.
+Python 3.9 or newer is required. Python 3.12 in an isolated virtual environment
+is recommended because it matches the Docker image. Step-by-step GIF generation
+also requires the [`gifsicle`](https://www.lcdf.org/gifsicle/) executable.
 
 Create and activate a virtual environment:
 

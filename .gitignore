@@ -4,4 +4,9 @@ include/
 tmp_*
 *.php
 *.pyc
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
 courtsquare/
