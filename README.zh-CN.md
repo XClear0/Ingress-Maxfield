@@ -1,0 +1,281 @@
+# Ingress Maxfield
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+一个以**最高 AP 与真正可执行**为目标的
+[Ingress](https://ingress.com/) 多重与连线排程生成器。
+
+![Maxfield 连线方案示例](example/link_map.png)
+
+[查看生成的逐步行动动画](example/plan_movie.gif)。
+
+## Maxfield 能做什么
+
+输入 Portal 列表和参与 Agent 数量后，Maxfield 会生成一套完整行动方案：
+
+- 多重几何结构与有向 Link；
+- Portal 归属和 Key 准备清单；
+- 符合项目所实现 Ingress 规则的出链顺序；
+- 每位 Agent 的移动和出链任务；
+- Portal 地图、最终连线图和逐步行动图；
+- 可选的机器可读 CSV 输出。
+
+方案按以下优先级选择：
+
+1. 总 AP 最高；
+2. 单个 Portal 的最大 Key 缺口最小；
+3. 单 Agent 时步行距离最短，多 Agent 时实际完工时间最早。
+
+场型生成包含随机搜索。因此重复运行可能得到 AP 和 Key 需求相同、但几何结构或
+路线不同的方案。
+
+## 主要特性
+
+- **最高 AP 场型搜索**：结合有界束搜索与随机回退。
+- **精确出链方向优化**：在遵守出链上限的前提下，降低 Key 压力。
+- **根 Anchor 试建**：选定场树前提前暴露不可反转 Jet Link 的方向约束。
+- **实现项目采用的场内出链规则**：严格短于 2,000 米的出链可在所属 Control Field
+  建成后执行；更长的 Link 仍保留先于成场的依赖。
+- **可执行性验证**：按最终顺序重放整套操作，检查活动场状态与依赖关系。
+- **多 Agent 完工时间优化**：只在最高 AP、最低 Key 需求的候选中，选择实际完工
+  最早的排程。
+- **中国大陆地图对齐**：高德底图使用独立 GCJ-02 显示坐标层，不修改规划使用的
+  WGS-84 原始坐标。
+
+## 使用 Docker 快速开始
+
+Docker 是运行当前依赖组合最稳定、最容易复现的方式。
+
+```bash
+git clone https://github.com/XClear0/maxfield.git
+cd maxfield
+docker build -t maxfield .
+```
+
+Linux 或 macOS：
+
+```bash
+docker run --rm \
+  -v "$PWD:/app" \
+  maxfield /app/example/example_portals.txt \
+  --num_agents 3 \
+  --num_cpus 0 \
+  --outdir /app/output \
+  --output_csv \
+  --verbose
+```
+
+PowerShell：
+
+```powershell
+docker run --rm `
+  -v "${PWD}:/app" `
+  maxfield /app/example/example_portals.txt `
+  --num_agents 3 `
+  --num_cpus 0 `
+  --outdir /app/output `
+  --output_csv `
+  --verbose
+```
+
+结果会写入本地 `output/` 目录。
+
+## 本地安装
+
+建议在独立虚拟环境中使用 Python 3.9，这与 Docker 镜像保持一致。生成逐步 GIF
+还需要安装 [`gifsicle`](https://www.lcdf.org/gifsicle/) 可执行程序。
+
+创建虚拟环境：
+
+```bash
+python -m venv .venv
+```
+
+Linux 或 macOS：
+
+```bash
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install .
+```
+
+Windows PowerShell：
+
+```powershell
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install .
+```
+
+安装后检查命令是否可用：
+
+```bash
+maxfield-plan --help
+```
+
+如果尚未安装 `gifsicle`，可使用 `--skip_step_plots` 跳过
+`plan_movie.gif`，或先安装该程序。
+
+## 基本用法
+
+```bash
+maxfield-plan PORTALS_FILE [选项]
+```
+
+示例：
+
+```bash
+maxfield-plan example/example_portals.txt \
+  --num_agents 3 \
+  --num_cpus 0 \
+  --num_field_iterations 2000 \
+  --outdir output \
+  --output_csv \
+  --verbose
+```
+
+请运行 `maxfield-plan --help` 查看以当前代码为准的完整参数列表。
+
+### 重要参数
+
+| 参数 | 默认值 | 作用 |
+| --- | ---: | --- |
+| `-n`, `--num_agents` | `1` | 参与行动的 Agent 数量。 |
+| `--num_field_iterations` | `1000` | 生成的场型候选数量。增加迭代可能改善方案，但会延长运行时间。 |
+| `-c`, `--num_cpus` | `1` | 场型生成使用的 CPU 数量；小于 `1` 时使用全部可用 CPU。 |
+| `--splitter_beam_width` | `8` | 束搜索保留的递归分割候选数；设为 `0` 时只使用随机分割。 |
+| `--route_candidate_plans` | `3` | 实际执行多 Agent 路由并按完工时间比较的同 AP、同 Key 候选数。 |
+| `--max_route_solutions` | `1000` | 路由搜索的大致总解数量预算。 |
+| `--max_route_runtime` | `60` | 路由搜索的大致总时间预算，单位为秒。 |
+| `-o`, `--outdir` | `.` | 输出目录。 |
+| `--skip_plots` | 关闭 | 跳过全部地图与动画输出。 |
+| `--skip_step_plots` | 关闭 | 保留静态地图，但跳过逐帧图片和 GIF。 |
+| `-r`, `--res_colors` | 关闭 | 使用 Resistance 配色；默认使用 Enlightened 配色。 |
+| `--output_csv` | 关闭 | 在文本文件之外，为支持的结果生成 CSV。 |
+| `-v`, `--verbose` | 关闭 | 输出进度和耗时信息。 |
+
+## Portal 文件格式
+
+输入是 UTF-8 文本文件，每行一个 Portal，各字段使用分号分隔：
+
+```text
+Portal 名称; Intel URL; 可选的现有 Key 数量; 可选的 SBUL
+```
+
+示例：
+
+```text
+Portal Alpha; https://intel.ingress.com/intel?ll=39.900000,116.390000&z=18&pll=39.900000,116.390000
+Portal Bravo; https://intel.ingress.com/intel?ll=39.910000,116.400000&z=18&pll=39.910000,116.400000; 3
+Portal Charlie; https://intel.ingress.com/intel?ll=39.920000,116.410000&z=18&pll=39.920000,116.410000; SBUL; 5
+```
+
+规则：
+
+- Intel URL 必须在 `pll=纬度,经度` 中包含 Portal 坐标。
+- Key 数量和 `SBUL` 都是可选项，二者顺序不限。
+- `SBUL` 表示该 Portal 已完整部署两颗 SoftBank Ultra Link；Maxfield 会将其
+  模拟出链上限从 8 提升到 24。
+- 空行和以 `#` 开头的行会被忽略；行内 `#` 之后的内容视为注释。
+- Portal 名称不能包含 `;` 或 `#`。
+- 坐标重复的 Portal 会被跳过。
+
+完整输入示例见 [`example/example_portals.txt`](example/example_portals.txt)。
+
+## 地图底图与中国大陆坐标
+
+Maxfield 支持无底图、Google Maps 和高德地图：
+
+| 提供器 | 所需参数 | 显示坐标 |
+| --- | --- | --- |
+| `none` | `--map_provider none` | 原始 WGS-84 坐标。 |
+| `google` | `--map_provider google --google_api_key KEY` | 原始 WGS-84 坐标；可选 `--google_api_secret`。 |
+| `amap` | `--map_provider amap --amap_api_key KEY` | 在显示层将 WGS-84 转换为 GCJ-02。 |
+| `auto` | 默认值 | 有高德 Key 时优先高德，其次 Google，否则不使用底图。 |
+
+中国大陆 Portal 建议使用高德地图的 **Web 服务 API Key**：
+
+```bash
+maxfield-plan portals.txt \
+  --map_provider amap \
+  --amap_api_key YOUR_AMAP_KEY \
+  --outdir output
+```
+
+坐标转换只影响显示，不参与算法：
+
+```text
+WGS-84 Portal 原始坐标
+├── 规划层：场型、距离、Link 合法性、路线
+└── 显示层：WGS-84 → GCJ-02 → 高德静态地图
+```
+
+坐标转换或底图加载失败时，Maxfield 会取消底图，而不是继续输出错位地图。API
+配置与配额信息请参考高德官方的
+[坐标转换文档](https://lbs.amap.com/api/webservice/guide/api/convert)和
+[静态地图文档](https://lbs.amap.com/api/webservice/guide/api/staticmaps/)。
+
+## 方案如何选择
+
+1. 生成外部三角剖分，并把内部 Portal 递归分割为候选场树。
+2. 有界束搜索依据 Portal 度数、预估 Key 压力和子三角形平衡度保留较优分割；
+   随机构造仍作为回退。
+3. 试建所有合法根 Anchor，在选定场树前评估固定 Jet Link 方向和出链压力。
+4. 使用精确网络流优化可反转 Link 的方向。
+5. 首先按 AP 排名，其次比较最大 Key 缺口，再用步行距离做候选预筛。
+6. 多 Agent 模式会在共享预算内，对保留的同 AP、同 Key 方案进行实际路由，按
+   最终完工时间选择。
+7. 最后重放整套排程，验证依赖、成场结果和项目实现的场内出链规则。
+
+该搜索是有界搜索，并非穷举。增加 `--num_field_iterations`、
+`--splitter_beam_width`、路由预算或路由候选数，可能得到更好的结果，但也会增加
+运行时间。
+
+## 输出文件
+
+| 输出 | 内容 |
+| --- | --- |
+| `key_preparation.txt` / `.csv` | 每个 Portal 所需、现有和缺少的 Key。 |
+| `agent_key_preparation.txt` / `.csv` | 每位 Agent 需要携带的 Key。 |
+| `ownership_preparation.txt` | 行动前必须完整部署的 Portal。 |
+| `agent_assignments.txt` / `.csv` | 全部 Agent 按时间排列的任务总表。 |
+| `agent_N_assignment.txt` | Agent N 的出链任务。 |
+| `portal_map.png` | 带编号的 Portal 地图。 |
+| `link_map.png` | 最终 Link 和 Field。 |
+| `frames/` | 每个行动步骤对应的一张图片。 |
+| `plan_movie.gif` | 行动方案动画。 |
+
+[`example/`](example/) 目录提供了完整输入样例和生成结果。
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## 参与贡献
+
+欢迎通过 [GitHub Issues](https://github.com/XClear0/maxfield/issues) 报告问题或提交
+Pull Request。修改规划或路由行为时，请加入回归测试，以证明对应规则或优化目标
+仍然成立。
+
+## 致谢
+
+Maxfield v4 是 Trey Wenger 基于 J. Peter Baker 原始构想和工作的 Python 3
+重写版本。本分支继续优化算法和执行规则，重点关注最高 AP、较低 Key 压力和真正
+可执行的排程。
+
+## Codex 使用声明
+
+本分支在开发过程中使用了
+[OpenAI Codex](https://developers.openai.com/codex/) 辅助完成仓库分析、算法研究
+与比较、功能实现、回归测试、文档编写和 Git 工作流。
+
+所有 AI 辅助修改在接受前均经过审核和验证。项目维护者对设计决策、正确性、
+安全性和版本发布承担最终责任。本项目独立开发，与 OpenAI 不存在隶属关系，也不
+代表获得 OpenAI 背书。
+
+## 许可证
+
+本项目采用 [GNU General Public License v3 或更高版本](LICENSE.md)。软件不提供
+任何担保，详情请参阅许可证。

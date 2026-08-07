@@ -1,390 +1,301 @@
-# Ingress Maxfield (v4.0)
-## An [Ingress](https://ingress.com/) Linking and Fielding Strategy Generator
+# Ingress Maxfield
 
-![Maxfield Demonstration](https://raw.githubusercontent.com/tvwenger/maxfield/master/example/plan_movie.gif?s=200)
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-### Introduction
+An [Ingress](https://ingress.com/) linking and fielding strategy generator
+focused on **maximum AP and real-world executability**.
 
-This is for Ingress. If you don't know what that is, you're lost.
+![Example Maxfield link plan](example/link_map.png)
 
-Maxfield is a tool that generates a linking and fielding plan for a
-group of portals and a group of cooperating agents. Maxfield attempts
-to **maximize** AP, **minimize** the number of keys required for any
-one portal, and **minimize** to total time required to complete the
-fielding operation.
+[View the generated step-by-step operation animation](example/plan_movie.gif).
 
-Although generating an ideal (i.e. max AP) fielding plan is [fairly
-straightforward](https://www.youtube.com/watch?v=priezq6Dm4Y),
-identifying the optimal order to create the links to minimize walking
-is a [computationally challenging
-problem](https://en.wikipedia.org/wiki/Computational_complexity_theory).
-Maxfield simplifies the problem by *approximating* the ideal linking
-order: it generates many possible solutions and picks the best.
+## What Maxfield does
 
-For every generated field geometry, reversible links are oriented with an
-exact network-flow optimization. This minimizes the largest per-portal key
-shortage while respecting outbound-link limits, without changing the links,
-fields, or AP. Plans with equal AP are compared by key requirement first and
-single-agent walking distance second.
+Given a list of portals and the number of participating agents, Maxfield
+generates a complete operation plan:
 
-Recursive interior splitters are selected with a bounded beam search. The
-search favors low portal degree, low estimated key pressure, and balanced
-child triangles, then falls back to the original randomized construction if
-the retained trees cannot satisfy link-direction constraints.
+- field geometry and directed links;
+- portal ownership and key preparation;
+- a legal link order under the implemented Ingress rules;
+- per-agent movement and link assignments;
+- portal, link, and step-by-step maps;
+- optional machine-readable CSV output.
 
-For each exterior triangle, Maxfield also trial-builds all three legal root
-anchors with the strongest few beam trees. This exposes the non-reversible
-jet-link directions before committing to a field tree, so otherwise equal
-maximum-AP geometries favor lower observed key and outbound-link pressure.
-Invalid trials are discarded without changing the live plan, and randomized
-construction remains available as a fallback.
+Plans are selected in this order:
 
-Link ordering follows the current Ingress link-under-field rule: an outbound
-link strictly shorter than 2,000 meters may be scheduled after its containing
-Control Field is active. Longer links retain the original pre-field dependency.
-The final single- or multi-agent schedule is replayed against the planned field
-state so an invalid long link under an active field is never returned.
+1. maximize total AP;
+2. minimize the largest per-portal key shortage;
+3. minimize walking distance for one agent, or actual completion time for a
+   multi-agent operation.
 
-For multi-agent operations, Maxfield retains a bounded shortlist containing
-only maximum-AP, minimum-key plans, routes each within the configured total
-routing budget, and selects the plan with the earliest actual completion time.
-Single-agent walking distance remains a fast shortlist prefilter rather than
-the final multi-agent objective.
+Field generation is partly randomized. Repeated runs can produce different
+link geometries or routes with the same AP and key requirement.
 
-Since Maxfield generates random, nearly-ideal linking plans, you will
-likely get a new plan every time you run the tool. Each plan will
-almost certainly have the maximum possible AP, but the linking order
-and walking distance may be different.
+## Highlights
 
-This version (v4.0) is a nearly complete re-write of the original
-Maxfield code (based originally off of work by J. Peter Baker), which
-brings Maxfield into the future with Python 3, fixes many bugs, and
-improves the algorithm dramatically. Previous users of Maxfield will
-notice that plans are now much more efficient in that they require
-fewer keys from any individual portal, and the link order is more
-sensible for multi-agent operations.
+- **Maximum-AP field search** with bounded beam search and randomized fallback.
+- **Exact link-direction optimization** that minimizes key pressure while
+  respecting outbound-link limits.
+- **Root-anchor trials** that expose non-reversible jet-link constraints before
+  committing to a field tree.
+- **Implemented link-under-field handling**: an outbound link strictly shorter than
+  2,000 meters may be made after its containing Control Field is active; longer
+  links retain the pre-field dependency.
+- **Executable schedule validation** by replaying the final link order against
+  the active field state.
+- **Multi-agent route selection** based on the earliest actual operation finish
+  time among maximum-AP, minimum-key candidates.
+- **China map alignment** through an independent GCJ-02 display layer and AMap
+  background, without changing the WGS-84 coordinates used for planning.
 
-You can download this tool and run it locally on your computer by
-following the instructions below. Or, you can use the on-line version
-of this tool: http://www.ingress-maxfield.com
+## Quick start with Docker
 
-### Installation
-
-Maxfield is written in Python 3 and is easy to install assuming
-you have a Python environment on your computer. The `pygifsicle`
-package depends on `gifsicle`, so you will need to install `gifsicle`.
-Instructions can be [found here](https://www.lcdf.org/gifsicle/).
-
-Once that's done, installing Maxfield (tested on Linux) is as easy as:
-
-	python setup.py install
-	
-Now you can run Maxfield using the command `maxfield-plan` at the
-command line.
-
-I am not too familiar with Python on Windows, but here is how I tested
-an installation on Windows 10 in a virtual environment. I downloaded
-this repository as a `.zip` and extracted the contents to 
-`C:\Users\username\Documents\maxfield`
-
-	cd C:\Users\username\Documents\maxfield
-	"C:\Program Files\Python38\python.exe" -m venv env
-	env\Scripts\activate
-	pip install numpy networkx scipy ortools matplotlib imageio pygifsicle
-	python setup.py install
-	
-Then, Maxfield can be launched on Windows from any folder via
-
-	C:\Users\username\Documents\maxfield\env\Scripts\activate
-	python C:\Users\username\Documents\maxfield\bin\maxfield-plan
-
-N.B. There is a bug with the latest version of `ortools`, so we use
-an older version. See: https://github.com/google/or-tools/issues/3202
-
-## Run Using Docker
-
-You can run Maxfield using Docker for a consistent and isolated environment. Follow these steps:
-
-### Build the Docker Image
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/tvwenger/maxfield.git
-   cd maxfield
-   ```
-
-2. Build the Docker image:
-   ```bash
-   docker build -t maxfield .
-   ```
-
-### Run Maxfield with Docker
-
-To run Maxfield, use the following command:
+Docker is the most reproducible way to run the current dependency set.
 
 ```bash
-docker run --rm -v $(pwd):/app maxfield ./example/example_portals.txt --num_agents 3 --verbose --output_csv 
+git clone https://github.com/XClear0/maxfield.git
+cd maxfield
+docker build -t maxfield .
 ```
 
-### Explanation of Command
+Linux or macOS:
 
-- `docker run --rm`: Run the container and remove it after execution.
-- `-v $(pwd):/app`: Mount the current working directory into the container at `/app` so that input and output files are accessible.
-- `maxfield`: The name of the Docker image.
-- `./example/example_portals.txt`: The input file containing the list of portals.
-- `--num_agents 3 --verbose --output_csv`: Example arguments to customize the operation.
-
-### Output Files
-
-The results will be saved in the current working directory (`$(pwd)`), including:
-
-- **`key_preparation.txt`**: List of keys needed for each portal.
-- **`agent_assignments.txt`**: Link assignments for each agent.
-- **`link_map.png`**: Visual representation of links and fields.
-- **`plan_movie.gif`**: Step-by-step animation of the linking plan.
-
-### Notes
-
-Ensure the `example_portals.txt` file is present in your working directory or specify its actual location when running the command.
-
-### Example
-
-The `example` directory includes the Maxfield output for the portal
-list in `example/example_portals.txt`. These results were generated
-with the following command:
-
-	maxfield-plan example_portals.txt --num_agents 3 --num_cpus 0 --verbose --output_csv --google_api_key <REDACTED> --google_api_secret <REDACTED>
-
-For portals in mainland China, use an AMap Web Service key to keep the
-background and portal markers aligned:
-
-	maxfield-plan example_portals.txt --map_provider amap --amap_api_key <REDACTED>
-
-AMap coordinates are converted to GCJ-02 only in an independent display
-layer. Maxfield continues to use the original WGS-84 portal coordinates for
-field geometry, link validation, distances, and routing. With the default
-`--map_provider auto`, AMap is selected when `--amap_api_key` is present,
-otherwise Google is selected when `--google_api_key` is present; without a
-map key, plots use no background. If conversion or map loading fails, Maxfield
-also falls back to no background instead of drawing a shifted map.
-	
-Here was the output from this command:
-
-```
-Found 18 portals in portal file: example_portals.txt
-
-Starting field generation with 8 CPUs.
-Field generation runtime: 17.1 seconds.
-
-==============================
-Maxfield Plan Results:
-    portals         = 18
-    links           = 45
-    fields          = 40
-    max keys needed = 5
-    AP from portals = 31500
-    AP from links   = 14085
-    AP from fields  = 50000
-    TOTAL AP        = 95585
-==============================
-
-Optimizing agent link assignments.
-Route optimization runtime: 24.5 seconds
-
-Total plan build time: 16.6 minutes
-
-Generating key preparation file.
-File saved to: ./key_preparation.txt
-CSV File saved to: ./key_preparation.csv
-Generating ownership preparation file.
-File saved to: ./ownership_preparation.txt
-Generating agent key preparation file.
-File saved to: ./agent_key_preparation.txt
-CSV File saved to: ./agent_key_preparation.csv
-Generating agent link assignments.
-File saved to ./agent_assignments.txt
-CSV File saved to ./agent_assignments.csv
-Generating link assignment for agent 1.
-File saved to ./agent_1_assignment.txt
-Generating link assignment for agent 2.
-File saved to ./agent_2_assignment.txt
-Generating link assignment for agent 3.
-File saved to ./agent_3_assignment.txt
-
-Generating portal map.
-File saved to: ./portal_map.png
-Generating link map.
-File saved to: ./link_map.png
-
-Generating step-by-step plots.
-Frames saved to: ./frames/
-gifsicle: warning: huge GIF, conserving memory (processing may take a while)
-GIF saved to ./plan_movie.gif
-
-Total maxfield runtime: 87.5 seconds
-```
-	
-### Usage
-
-Get information about the maxfield parameters via `maxfield-plan --help`:
-
-```
-usage: maxfield.py [-h] [--version] [-n NUM_AGENTS]
-                   [--num_field_iterations NUM_FIELD_ITERATIONS] [-c NUM_CPUS]
-                   [--splitter_beam_width SPLITTER_BEAM_WIDTH]
-                   [--route_candidate_plans ROUTE_CANDIDATE_PLANS]
-                   [--max_route_solutions MAX_ROUTE_SOLUTIONS]
-                   [--max_route_runtime MAX_ROUTE_RUNTIME] [-o OUTDIR]
-                   [--skip_plots] [--skip_step_plots] [-r]
-                   [--map_provider {auto,none,google,amap}]
-                   [--amap_api_key AMAP_API_KEY]
-                   [--google_api_key GOOGLE_API_KEY]
-                   [--google_api_secret GOOGLE_API_SECRET] [--output_csv] [-v]
-                   filename
-
-Ingress Maxfield: An Ingress Linking and Fielding Strategy Generator.
-
-positional arguments:
-  filename              The properly formatted portal file.
-
-optional arguments:
-  -h, --help            show this help message and exit
-  --version             show program's version number and exit
-  -n NUM_AGENTS, --num_agents NUM_AGENTS
-                        The number of agents in the operation. (default: 1)
-  --num_field_iterations NUM_FIELD_ITERATIONS
-                        The number of field-plan candidates to generate before
-                        selecting the best. (default: 1000)
-  -c NUM_CPUS, --num_cpus NUM_CPUS
-                        The number of CPUs used to generate field plans. If
-                        <1, use maximum. (default: 1)
-  --splitter_beam_width SPLITTER_BEAM_WIDTH
-                        Recursive splitter plans retained by beam search. Set
-                        to 0 for randomized splitters only. (default: 8)
-  --route_candidate_plans ROUTE_CANDIDATE_PLANS
-                        Equal-AP, equal-key field plans compared using actual
-                        multi-agent completion time. Ignored with one agent.
-                        (default: 3)
-  --max_route_solutions MAX_ROUTE_SOLUTIONS
-                        Approximate total route-solution budget divided among
-                        retained field plans. (default: 1000)
-  --max_route_runtime MAX_ROUTE_RUNTIME
-                        Approximate total routing runtime in seconds, divided
-                        among retained field plans. (default: 60)
-  -o OUTDIR, --outdir OUTDIR
-                        The directory where results are saved. Created if
-                        necessary. (default: .)
-  --skip_plots          Skip generating plots. (default: False)
-  --skip_step_plots     Skip generating step-by-step linking plots. (default:
-                        False)
-  -r, --res_colors      Use Resistance color scheme. (default: False)
-  --map_provider {auto,none,google,amap}
-                        Background map provider. Auto prefers AMap when its
-                        key is set, then Google, then no background. (default:
-                        auto)
-  --amap_api_key AMAP_API_KEY
-                        An AMap Web Service key. AMap uses an independent
-                        GCJ-02 display layer and leaves planning coordinates
-                        unchanged. (default: None)
-  --google_api_key GOOGLE_API_KEY
-                        A Google Maps API key. If set, make plots on top of
-                        Google Maps background. (default: None)
-  --google_api_secret GOOGLE_API_SECRET
-                        A Google Maps API signature secret. If not set, do not
-                        use signature. (default: None)
-  --output_csv          Output machine-readable CSV files. (default: False)
-  -v, --verbose         Print information along the way. (default: False)
+```bash
+docker run --rm \
+  -v "$PWD:/app" \
+  maxfield /app/example/example_portals.txt \
+  --num_agents 3 \
+  --num_cpus 0 \
+  --outdir /app/output \
+  --output_csv \
+  --verbose
 ```
 
-### Portal list format
+PowerShell:
 
-The input to Maxfield is a file containing a list of portals and parameters about
-those portals. The portal file is semi-colon delimited, with the
-following format:
+```powershell
+docker run --rm `
+  -v "${PWD}:/app" `
+  maxfield /app/example/example_portals.txt `
+  --num_agents 3 `
+  --num_cpus 0 `
+  --outdir /app/output `
+  --output_csv `
+  --verbose
+```
 
-	Portal 1 Name; Portal 1 Intel URL; (optional) Number of Keys in Hand; (optional) SBUL
-	
-The file must contain one line with this format for each portal.
-The first item on each line must be a portal name, and it **must not** contain
-a semi-colon. 
+Results are written to the local `output/` directory.
 
-The second item must be the Intel URL for the portal,
-which looks like:
+## Local installation
 
-	https://www.ingress.com/intel?ll=38.031745,-78.478592&z=18&pll=38.031796,-78.479439
-	
-To obtain the Intel URL for a portal, navigate to the portal on the
-Intel map, click on the portal to open the portal information frame,
-then click on the "link" button at the top-left of the website. This will
-open a pane with the portal URL, which contains the "pll=" bit. Simply
-copy and paste this URL into your portal file.
+Python 3.9 in an isolated virtual environment is recommended because it
+matches the Docker image. Step-by-step GIF generation also requires the
+[`gifsicle`](https://www.lcdf.org/gifsicle/) executable.
 
-Following the URL, there are two optional items which can appear in
-any order or not at all. One is a number, which is interpreted as the
-number of keys you already have in hand for this portal. The other is
-the string SBUL which indicates that the portal is fully deployed with
-SBULs, and thus the maximum number of out-going links is 40 instead of
-the normal 8.
+Create and activate a virtual environment:
 
-A correctly formatted line in the portal file will look like one of
-these:
+```bash
+python -m venv .venv
+```
 
-	Catholic Church of the Holy Comforter; https://www.ingress.com/intel?ll=38.031745,-78.478592&z=18&pll=38.031796,-78.479439
-	Catholic Church of the Holy Comforter; https://www.ingress.com/intel?ll=38.031745,-78.478592&z=18&pll=38.031796,-78.479439; 3
-	Catholic Church of the Holy Comforter; https://www.ingress.com/intel?ll=38.031745,-78.478592&z=18&pll=38.031796,-78.479439; 3; SBUL
-	Catholic Church of the Holy Comforter; https://www.ingress.com/intel?ll=38.031745,-78.478592&z=18&pll=38.031796,-78.479439; SBUL
-	Catholic Church of the Holy Comforter; https://www.ingress.com/intel?ll=38.031745,-78.478592&z=18&pll=38.031796,-78.479439; SBUL; 3
+Linux or macOS:
 
-### Output Files
+```bash
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install .
+```
 
-	key_preparation.txt, key_preparation.csv
-		List of portals, their numbers on the map, and how many keys are needed
+Windows PowerShell:
 
-	agent_key_preparation.txt, agent_key_preparation.csv
-		How many keys each agent will need for each portal
-		
-	ownership_preparation.txt
-		Which portals must be fully deployed pre-operation
-		
-	agent_assignments.txt, agent_assignments.csv
-		The master list of the link order for all agents.
-		
-	agent_N_assignment.txt
-		The subset of links made by agent N.
-		
-	portal_map.png
-		A map showing the locations of the portals
-		
-	link_map.png
-		A map showing the locations of portals and links
-		
-	frames/
-	plan_movie.gif
-		The directory contains images of each step of the plan, which
-		are compiled into the GIF.
-		The location of each agent is highlighted by the magenta box,
-		new fields are in red, and the paths of the agents are the
-		magenta dashed lines.
-		
-### Issues and Contributing
+```powershell
+.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install .
+```
 
-Anyone is welcome to submit issues or contribute to the development
-of Maxfield via [Github](https://github.com/tvwenger/maxfield).
+Then verify the command is available:
 
-### License and Warranty
+```bash
+maxfield-plan --help
+```
 
-GNU Public License
-http://www.gnu.org/licenses/
+If `gifsicle` is not installed, use `--skip_step_plots` or install it before
+generating `plan_movie.gif`.
 
-Maxfield is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+## Basic usage
 
-Maxfield is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU General Public License for more details.
+```bash
+maxfield-plan PORTALS_FILE [options]
+```
 
-You should have received a copy of the GNU General Public License
-along with Maxfield. If not, see http://www.gnu.org/licenses/
+Example:
+
+```bash
+maxfield-plan example/example_portals.txt \
+  --num_agents 3 \
+  --num_cpus 0 \
+  --num_field_iterations 2000 \
+  --outdir output \
+  --output_csv \
+  --verbose
+```
+
+Run `maxfield-plan --help` for the authoritative full option list.
+
+### Important options
+
+| Option | Default | Purpose |
+| --- | ---: | --- |
+| `-n`, `--num_agents` | `1` | Number of cooperating agents. |
+| `--num_field_iterations` | `1000` | Number of field-plan candidates to generate. More iterations can improve plan quality but increase runtime. |
+| `-c`, `--num_cpus` | `1` | CPUs used for field generation. Values below `1` use all available CPUs. |
+| `--splitter_beam_width` | `8` | Recursive splitter candidates retained during beam search. Set to `0` for randomized splitters only. |
+| `--route_candidate_plans` | `3` | Equal-AP, equal-key plans routed and compared by actual multi-agent completion time. |
+| `--max_route_solutions` | `1000` | Approximate total route-solution budget. |
+| `--max_route_runtime` | `60` | Approximate total routing runtime budget in seconds. |
+| `-o`, `--outdir` | `.` | Output directory. |
+| `--skip_plots` | off | Skip all map and animation output. |
+| `--skip_step_plots` | off | Keep static maps but skip frames and GIF generation. |
+| `-r`, `--res_colors` | off | Use the Resistance color scheme instead of Enlightened. |
+| `--output_csv` | off | Write supported outputs in CSV as well as text. |
+| `-v`, `--verbose` | off | Print progress and timing information. |
+
+## Portal file format
+
+The input is a UTF-8 text file with one portal per line. Fields are separated
+by semicolons:
+
+```text
+Portal name; Intel URL; optional keys in hand; optional SBUL
+```
+
+Example:
+
+```text
+Portal Alpha; https://intel.ingress.com/intel?ll=39.900000,116.390000&z=18&pll=39.900000,116.390000
+Portal Bravo; https://intel.ingress.com/intel?ll=39.910000,116.400000&z=18&pll=39.910000,116.400000; 3
+Portal Charlie; https://intel.ingress.com/intel?ll=39.920000,116.410000&z=18&pll=39.920000,116.410000; SBUL; 5
+```
+
+Rules:
+
+- The Intel URL must contain the portal coordinates in `pll=latitude,longitude`.
+- The key count and `SBUL` marker are optional and may appear in either order.
+- `SBUL` tells Maxfield to treat the portal as fully deployed with two SoftBank
+  Ultra Links, raising its modeled outbound-link limit from 8 to 24.
+- Blank lines and lines starting with `#` are ignored. Inline `#` starts a
+  comment.
+- Portal names must not contain `;` or `#`.
+- Duplicate portal coordinates are skipped.
+
+See [`example/example_portals.txt`](example/example_portals.txt) for a complete
+input file.
+
+## Map backgrounds and mainland China coordinates
+
+Maxfield supports no background, Google Maps, and AMap:
+
+| Provider | Required options | Coordinates used for display |
+| --- | --- | --- |
+| `none` | `--map_provider none` | Original WGS-84 coordinates. |
+| `google` | `--map_provider google --google_api_key KEY` | Original WGS-84 coordinates. `--google_api_secret` is optional. |
+| `amap` | `--map_provider amap --amap_api_key KEY` | WGS-84 is converted to GCJ-02 in the display layer. |
+| `auto` | Default | Prefer AMap when its key is present, then Google, then no background. |
+
+For portals in mainland China, use an AMap **Web Service API key**:
+
+```bash
+maxfield-plan portals.txt \
+  --map_provider amap \
+  --amap_api_key YOUR_AMAP_KEY \
+  --outdir output
+```
+
+The conversion is deliberately display-only:
+
+```text
+WGS-84 portal coordinates
+├── planning layer: geometry, distances, link legality, routing
+└── display layer: WGS-84 → GCJ-02 → AMap static map
+```
+
+If coordinate conversion or map loading fails, Maxfield falls back to no
+background instead of drawing a shifted map. See the official AMap
+[coordinate conversion](https://lbs.amap.com/api/webservice/guide/api/convert)
+and [static map](https://lbs.amap.com/api/webservice/guide/api/staticmaps/)
+documentation for API setup and quotas.
+
+## How plan selection works
+
+1. Maxfield generates exterior triangulations and recursively splits their
+   interiors into candidate field trees.
+2. A bounded beam search keeps promising splitters based on portal degree,
+   estimated key pressure, and child-triangle balance. Randomized construction
+   remains a fallback.
+3. Legal root anchors are trial-built so fixed jet-link direction and outbound
+   pressure are known before choosing a tree.
+4. Reversible links are oriented with exact network-flow optimization.
+5. Candidates are ranked by AP first, then maximum key shortage, then walking
+   distance as a shortlist prefilter.
+6. For multi-agent operations, retained equal-AP, equal-key plans are routed
+   within the configured shared budget and compared by actual finish time.
+7. The final schedule is replayed to validate dependencies, fields, and the
+   implemented link-under-field rule.
+
+This search is bounded rather than exhaustive. Increasing
+`--num_field_iterations`, `--splitter_beam_width`, route budgets, or the number
+of route candidates can improve results at the cost of runtime.
+
+## Output files
+
+| Output | Description |
+| --- | --- |
+| `key_preparation.txt` / `.csv` | Total, held, and missing keys for each portal. |
+| `agent_key_preparation.txt` / `.csv` | Keys required by each agent. |
+| `ownership_preparation.txt` | Portals that must be fully deployed before the operation. |
+| `agent_assignments.txt` / `.csv` | Master chronological assignment list for all agents. |
+| `agent_N_assignment.txt` | Link instructions for agent N. |
+| `portal_map.png` | Numbered portal map. |
+| `link_map.png` | Final links and fields. |
+| `frames/` | One image per operation step. |
+| `plan_movie.gif` | Animated operation plan. |
+
+The [`example/`](example/) directory contains a complete sample input and its
+generated outputs.
+
+## Testing
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+## Contributing
+
+Bug reports and pull requests are welcome through
+[GitHub Issues](https://github.com/XClear0/maxfield/issues). When changing
+planning or routing behavior, include a regression test that demonstrates the
+rule or objective being preserved.
+
+## Credits
+
+Maxfield v4 is a Python 3 rewrite by Trey Wenger, based on the original concept
+and work by J. Peter Baker. This fork continues the algorithm and execution-rule
+work with an emphasis on maximum AP, low key pressure, and executable schedules.
+
+## Codex usage disclosure
+
+This fork has been developed with assistance from
+[OpenAI Codex](https://developers.openai.com/codex/). Codex has been used for
+repository analysis, algorithm research and comparison, implementation,
+regression testing, documentation, and Git workflows.
+
+AI-assisted changes are reviewed and validated before acceptance. The project
+maintainers remain responsible for all design decisions, correctness, security,
+and releases. This project is independent and is not affiliated with or endorsed
+by OpenAI.
+
+## License
+
+Licensed under the [GNU General Public License v3 or later](LICENSE.md). This
+software is provided without warranty; see the license for details.
