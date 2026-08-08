@@ -57,7 +57,7 @@ def read_plan_file(filename):
     # and other properties
     #
     portals = []
-    existing_link_names = []
+    existing_link_ids = []
     with open(filename, 'r', encoding='utf-8-sig') as fin:
         for line_number, line in enumerate(fin, 1):
             #
@@ -81,8 +81,8 @@ def read_plan_file(filename):
                 if (len(parts) != 3 or not parts[1] or not parts[2]):
                     raise ValueError(
                         "Line {0}: EXISTING_LINK requires an origin and "
-                        "destination Portal name.".format(line_number))
-                existing_link_names.append(
+                        "destination Portal ID.".format(line_number))
+                existing_link_ids.append(
                     (parts[1], parts[2], line_number))
                 continue
 
@@ -170,26 +170,27 @@ def read_plan_file(filename):
             #
             portals.append({'name':name, 'lon':lon, 'lat':lat,
                             'keys': keys, 'sbul': sbul})
-    name_indices = {}
-    for index, portal in enumerate(portals):
-        name_indices.setdefault(portal['name'], []).append(index)
-
     existing_links = []
     undirected_links = set()
-    for origin_name, destination_name, line_number in existing_link_names:
-        endpoints = []
-        for name in (origin_name, destination_name):
-            matches = name_indices.get(name, [])
-            if not matches:
+    for origin_text, destination_text, line_number in existing_link_ids:
+        try:
+            origin = int(origin_text)
+            destination = int(destination_text)
+        except ValueError as error:
+            raise ValueError(
+                "Line {0}: EXISTING_LINK endpoints must be integer "
+                "Portal IDs.".format(line_number)) from error
+        for portal_id in (origin, destination):
+            if portal_id < 0 or portal_id >= len(portals):
+                if portals:
+                    valid_ids = "0 through {0}".format(len(portals)-1)
+                else:
+                    valid_ids = "none (the planning Portal list is empty)"
                 raise ValueError(
-                    "Line {0}: existing Link references unknown Portal "
-                    "name: {1}".format(line_number, name))
-            if len(matches) > 1:
-                raise ValueError(
-                    "Line {0}: existing Link Portal name is ambiguous: "
-                    "{1}".format(line_number, name))
-            endpoints.append(matches[0])
-        origin, destination = endpoints
+                    "Line {0}: existing Link Portal ID {1} is not in the "
+                    "planning Portal list. Valid Portal IDs are {2}; both "
+                    "Link endpoints must be planning Portals.".
+                    format(line_number, portal_id, valid_ids))
         if origin == destination:
             raise ValueError(
                 "Line {0}: an existing Link cannot connect a Portal to "
@@ -197,8 +198,8 @@ def read_plan_file(filename):
         identity = frozenset((origin, destination))
         if identity in undirected_links:
             raise ValueError(
-                "Line {0}: duplicate existing Link between {1} and {2}.".
-                format(line_number, origin_name, destination_name))
+                "Line {0}: duplicate existing Link between Portal IDs {1} "
+                "and {2}.".format(line_number, origin, destination))
         undirected_links.add(identity)
         existing_links.append((origin, destination))
     return portals, existing_links

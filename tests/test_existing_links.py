@@ -33,9 +33,9 @@ class ExistingLinkInputTests(unittest.TestCase):
         filename.write_text(text, encoding='utf-8-sig')
         return filename
 
-    def test_existing_links_resolve_after_all_portals_are_read(self):
+    def test_existing_link_ids_resolve_after_all_portals_are_read(self):
         filename = self.write_plan(
-            'EXISTING_LINK; Alpha; Beta\n'
+            'EXISTING_LINK; 0; 1\n'
             'Alpha; https://intel.ingress.com/intel?pll=1.0,2.0; 3\n'
             'Beta; https://intel.ingress.com/intel?pll=1.1,2.1\n')
 
@@ -46,20 +46,43 @@ class ExistingLinkInputTests(unittest.TestCase):
         self.assertEqual(links, [(0, 1)])
         self.assertEqual(len(read_portal_file(filename)), 2)
 
-    def test_unknown_existing_link_portal_is_rejected(self):
+    def test_existing_link_endpoint_outside_planning_list_is_rejected(self):
         filename = self.write_plan(
             'Alpha; https://intel.ingress.com/intel?pll=1.0,2.0\n'
-            'EXISTING_LINK; Alpha; Missing\n')
+            'EXISTING_LINK; 0; 1\n')
 
-        with self.assertRaisesRegex(ValueError, 'unknown Portal'):
+        with self.assertRaisesRegex(
+                ValueError,
+                'Portal ID 1 is not in the planning Portal list'):
             read_plan_file(filename)
+
+    def test_existing_link_endpoint_must_be_an_integer_id(self):
+        filename = self.write_plan(
+            'Alpha; https://intel.ingress.com/intel?pll=1.0,2.0\n'
+            'Beta; https://intel.ingress.com/intel?pll=1.1,2.1\n'
+            'EXISTING_LINK; 0; Beta\n')
+
+        with self.assertRaisesRegex(ValueError, 'integer Portal IDs'):
+            read_plan_file(filename)
+
+    def test_duplicate_portal_names_are_unambiguous_with_ids(self):
+        filename = self.write_plan(
+            'Same Name; https://intel.ingress.com/intel?pll=1.0,2.0\n'
+            'Same Name; https://intel.ingress.com/intel?pll=1.1,2.1\n'
+            'EXISTING_LINK; 0; 1\n')
+
+        portals, links = read_plan_file(filename)
+
+        self.assertEqual([item['name'] for item in portals],
+                         ['Same Name', 'Same Name'])
+        self.assertEqual(links, [(0, 1)])
 
     def test_duplicate_undirected_existing_link_is_rejected(self):
         filename = self.write_plan(
             'Alpha; https://intel.ingress.com/intel?pll=1.0,2.0\n'
             'Beta; https://intel.ingress.com/intel?pll=1.1,2.1\n'
-            'EXISTING_LINK; Alpha; Beta\n'
-            'EXISTING_LINK; Beta; Alpha\n')
+            'EXISTING_LINK; 0; 1\n'
+            'EXISTING_LINK; 1; 0\n')
 
         with self.assertRaisesRegex(ValueError, 'duplicate existing Link'):
             read_plan_file(filename)

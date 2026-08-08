@@ -4,7 +4,7 @@ Existing Bravo; https://intel.ingress.com/intel?ll=0.000000,0.010000&z=17&pll=0.
 Existing Charlie; https://intel.ingress.com/intel?ll=0.010000,0.000000&z=17&pll=0.010000,0.000000
 Interior Delta; https://intel.ingress.com/intel?ll=0.003000,0.003000&z=17&pll=0.003000,0.003000
 
-# Direction is origin -> destination. Both names must match Portal rows.
-EXISTING_LINK; Existing Alpha; Existing Bravo
-EXISTING_LINK; Existing Bravo; Existing Charlie
-EXISTING_LINK; Existing Charlie; Existing Alpha
+# Direction is origin ID -> destination ID. IDs are zero-based Portal rows.
+EXISTING_LINK; 0; 1
+EXISTING_LINK; 1; 2
+EXISTING_LINK; 2; 0

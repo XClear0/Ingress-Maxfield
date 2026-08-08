@@ -232,11 +232,14 @@ Portal Charlie; https://intel.ingress.com/intel?ll=39.920000,116.410000&z=18&pll
 需要保留的己方 Link 可以写在同一文件的任意位置（端点 Portal 行之前或之后均可）：
 
 ```text
-EXISTING_LINK; Portal Alpha; Portal Bravo
+EXISTING_LINK; 0; 1
 ```
 
-这表示有向 Link `Portal Alpha → Portal Bravo`。两个端点名称必须与文件中唯一的
-Portal 名称完全一致。现有 Link 会作为当前 Intel 状态参与计算：
+这表示有向 Link `Portal 0 → Portal 1`。Portal ID 从 0 开始，按照文件中有效
+Portal 行的顺序分配，并与地图和结果文件中显示的 `#` 编号一致。注释、空行和
+`EXISTING_LINK` 行不占用编号；因坐标重复而跳过的 Portal 也不会获得编号。两个
+端点 ID 都必须存在于本次规划的 Portal 列表中，否则 Maxfield 会提示所在行和
+有效 ID 范围。现有 Link 会作为当前 Intel 状态参与计算：
 
 - 方向固定、不可反转，并占用起点 Portal 的出链容量；
 - 如果 Portal 的既有出链已超过当前容量，仍可继续规划，但不能再由它建立新 Link；
@@ -248,8 +251,9 @@ Portal 名称完全一致。现有 Link 会作为当前 Intel 状态参与计算
 - 静态图和动画使用灰色虚线显示现有 Link。
 
 该指令只适用于行动期间需要保留的己方 Link。两个端点都必须在 Portal 列表中，
-并会作为候选 Portal 参与规划。应加入所有可能限制或穿过规划区域的保留 Link；
-Maxfield 无法校验输入中未提供的 Intel 状态。
+并会作为候选 Portal 参与规划；外部端点会被明确拒绝。应加入所有位于列表端点
+之间、可能限制或穿过规划区域的保留 Link；Maxfield 无法校验输入中未提供的
+Intel 状态。
 
 完整的续接规划示例见
 [`example/example_existing_links.txt`](example/example_existing_links.txt)。

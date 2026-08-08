@@ -247,12 +247,16 @@ Retained friendly links can be declared anywhere in the same file after (or
 before) their Portal rows:
 
 ```text
-EXISTING_LINK; Portal Alpha; Portal Bravo
+EXISTING_LINK; 0; 1
 ```
 
-This records the directed link `Portal Alpha → Portal Bravo`. Both endpoint
-names must exactly match unique Portal rows in the file. Existing links are
-treated as current Intel state:
+This records the directed link `Portal 0 → Portal 1`. Portal IDs are zero-based
+indices assigned to valid Portal rows in file order, matching the `#` shown on
+Maxfield maps and in result files. Comments, blank lines, and
+`EXISTING_LINK` rows do not consume an ID; skipped duplicate coordinates do
+not receive an ID. Both endpoint IDs must exist in the planning Portal list,
+otherwise Maxfield reports the input line and valid ID range. Existing links
+are treated as current Intel state:
 
 - they remain fixed, cannot be reversed, and consume outbound-link capacity;
 - a Portal already above its current outbound limit is accepted, but cannot
@@ -267,8 +271,9 @@ treated as current Intel state:
 
 Only use this directive for friendly links which will remain during the
 operation. Both endpoints are planning candidates and must be present in the
-Portal list. Include every retained link that could constrain or cross the
-planned area; omitted Intel state cannot be validated by Maxfield.
+Portal list; external endpoints are intentionally rejected. Include every
+retained link between listed Portals that could constrain or cross the planned
+area; omitted Intel state cannot be validated by Maxfield.
 
 See [`example/example_existing_links.txt`](example/example_existing_links.txt)
 for a complete continuation-planning example.
