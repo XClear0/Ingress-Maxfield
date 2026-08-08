@@ -31,6 +31,8 @@ import numpy as np
 from ortools.constraint_solver import pywrapcp
 from ortools.constraint_solver import routing_enums_pb2
 
+from .linkstate import (existing_links, is_existing_link,
+                        ordered_planned_links)
 from .rules import link_allowed_under_field
 
 # walking speed (m/s)
@@ -174,11 +176,7 @@ class Router:
         #
         # Get links and origins in order
         #
-        link_orders = [self.graph.edges[link]['order']
-                       for link in self.graph.edges]
-        self.ordered_links = \
-            [link for _, link in sorted(
-                zip(link_orders, list(self.graph.edges)))]
+        self.ordered_links = ordered_planned_links(self.graph)
         self.ordered_origins = \
             [link[0] for link in self.ordered_links]
 
@@ -218,11 +216,17 @@ class Router:
             return []
 
         states = []
-        fields = list(self.graph.firstgen_fields)
+        fields = (list(getattr(self.graph, 'preexisting_fields', [])) +
+                  list(self.graph.firstgen_fields))
+        seen = set()
         while fields:
             field = fields.pop()
             fields.extend(field.children)
             vertices = tuple(field.vertices)
+            identity = frozenset(vertices)
+            if identity in seen:
+                continue
+            seen.add(identity)
             edges = frozenset([
                 frozenset((vertices[0], vertices[1])),
                 frozenset((vertices[0], vertices[2])),
@@ -247,7 +251,8 @@ class Router:
         if not field_states:
             return True
 
-        completed_links = set()
+        completed_links = {
+            frozenset(link) for link in existing_links(self.graph)}
         execution_order = sorted(
             enumerate(assignments),
             key=lambda item: (item[1]['depart'], item[1]['arrive'], item[0]))
@@ -347,7 +352,12 @@ class Router:
                         raise ValueError(
                             "Planned field {0} is missing an edge".
                             format(vertices))
-                last_link = max(field_links,
+                new_field_links = [
+                    link for link in field_links
+                    if not is_existing_link(self.graph, link)]
+                if not new_field_links:
+                    continue
+                last_link = max(new_field_links,
                                 key=lambda candidate:
                                 assignment_order[candidate])
                 completed_fields[last_link] += 1
@@ -444,6 +454,10 @@ class Router:
               'link' : the portal to which they throw a link
               'depart' : when they leave
         """
+        if not self.ordered_links:
+            assignments = []
+            self.validate_assignments(assignments)
+            return assignments
         #
         # If num_agents is 1, then we have a trivial problem because
         # the order is already set

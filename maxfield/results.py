@@ -37,6 +37,8 @@ import imageio
 from pygifsicle import optimize
 
 from . import geometry, maps
+from .linkstate import (existing_links, ordered_planned_links,
+                        planned_in_degree)
 
 # AP gained for various actions
 _AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
@@ -104,11 +106,8 @@ class Results:
         #
         # Get links, origins, and destinations in build order
         #
-        link_orders = [self.plan.graph.edges[link]['order']
-                       for link in self.plan.graph.edges]
-        self.ordered_links = [link for _, link in
-                              sorted(zip(link_orders,
-                                         list(self.plan.graph.edges)))]
+        self.ordered_links = ordered_planned_links(self.plan.graph)
+        self.existing_links = existing_links(self.plan.graph)
         self.ordered_origins = [link[0] for link in
                                 self.ordered_links]
         self.ordered_destinations = [link[1] for link in
@@ -231,7 +230,7 @@ class Results:
                 fout_csv.write('KeysNeeded, KeysHave, KeysRemaining, PortalNum, PortalName\n')
             #for i in self.name_order:
             for i in range(len(self.plan.portals)):
-                needed = self.plan.graph.in_degree(i)
+                needed = planned_in_degree(self.plan.graph, i)
                 have = self.plan.portals[i]['keys']
                 remaining = np.max([0, needed-have])
                 #fout.write(
@@ -533,6 +532,20 @@ class Results:
         if self.verbose:
             print("File saved to: {0}".format(fname))
 
+    def _draw_existing_state(self, ax):
+        """Draw retained Intel state distinctly from planned actions."""
+        for field in getattr(self.plan.graph, 'preexisting_fields', []):
+            coords = [self.plan.portals_display_mer[i]
+                      for i in field.vertices]
+            ax.add_patch(Polygon(
+                coords, facecolor='gray', alpha=0.12,
+                edgecolor='none', zorder=1))
+        for link in self.existing_links:
+            ax.plot(
+                self.plan.portals_display_mer[link, 0],
+                self.plan.portals_display_mer[link, 1],
+                linestyle='--', color='gray', lw=2, zorder=3)
+
     def link_map(self):
         """
         Save link map to:
@@ -545,6 +558,7 @@ class Results:
         if self.verbose:
             print("Generating link map.")
         fig, ax = self.make_portal_fig()
+        self._draw_existing_state(ax)
         for link in self.ordered_links:
             # plot link
             ax.plot(self.plan.portals_display_mer[link, 0],
@@ -556,8 +570,10 @@ class Results:
                 patch = Polygon(coords, facecolor=self.color,
                                 alpha=0.3, edgecolor='none')
                 ax.add_patch(patch)
-        ax.set_title('Link Map: {0} links and {1} fields'.
+        ax.set_title('Link Map: {0} planned + {1} existing links; '
+                     '{2} new fields'.
                      format(self.plan.graph.num_links,
+                            self.plan.graph.num_existing_links,
                             self.plan.graph.num_fields),
                      fontsize=18)
         fname = os.path.join(self.outdir, 'link_map.png')
@@ -592,10 +608,11 @@ class Results:
         #
         num_links = 0
         num_fields = 0
-        num_ap = len(self.plan.portals)*_AP_PER_PORTAL
+        num_ap = self.plan.graph.ap_portals
         fig, ax = self.make_portal_fig()
-        drawn_agents = []
-        agents_last_pos = []
+        self._draw_existing_state(ax)
+        drawn_agents = [None] * self.plan.num_agents
+        agents_last_pos = [None] * self.plan.num_agents
         frames = []
         for agent in range(self.plan.num_agents):
             #
@@ -605,20 +622,19 @@ class Results:
                 if ass['agent'] == agent:
                     break
             else:
-                raise ValueError("Could not find agent {0} in "
-                                 "assignments".format(agent))
+                continue
             portal_idx = ass['location']
-            agents_last_pos.append(portal_idx)
+            agents_last_pos[agent] = portal_idx
             xpos = self.plan.portals_display_mer[portal_idx, 0]
             ypos = self.plan.portals_display_mer[portal_idx, 1]
-            drawn_agents.append(
+            drawn_agents[agent] = \
                 ax.text(xpos, ypos, 'A{0}'.format(agent+1),
                         bbox={'facecolor':'magenta', 'alpha':0.5,
                               'pad':1},
                         fontweight='bold',
                         ha=self.agent_ha[portal_idx],
                         va=self.agent_va[portal_idx],
-                        fontsize=12, zorder=12))
+                        fontsize=12, zorder=12)
         ax.set_title('Time: 00:00:00  Links:    0  Fields:    0  '
                      'AP: {0:>7d}'.format(num_ap), fontsize=18)
         fname = os.path.join(outdir, 'frame_00000.png')

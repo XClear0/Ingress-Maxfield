@@ -31,7 +31,9 @@ import numpy as np
 import networkx as nx
 from scipy.spatial import ConvexHull
 from . import geometry
+from .field import Field
 from .generator import Generator, reset
+from .linkstate import ordered_planned_links
 from .router import Router
 
 # AP gained for various actions
@@ -47,9 +49,7 @@ def _result_priority(result):
 
 def _graph_route_signature(graph):
     """Return the ordered directed links that determine route behavior."""
-    return tuple(sorted(
-        graph.edges,
-        key=lambda edge: graph.edges[edge]['order']))
+    return tuple(ordered_planned_links(graph))
 
 
 def _select_route_candidates(results, limit):
@@ -87,7 +87,8 @@ class Plan:
     The Plan object handles the generation of the optimal fielding
     plan.
     """
-    def __init__(self, portals, num_agents=1, verbose=False):
+    def __init__(self, portals, num_agents=1, verbose=False,
+                 existing_links=None):
         """
         Initialize a new Plan object.
 
@@ -104,10 +105,13 @@ class Plan:
             The number of agents in this fielding operation
           verbose :: boolean
             If True, print information along the way
+          existing_links :: list of (origin, destination) tuples
+            Directed links which already exist and must remain in Intel.
 
         Returns: a new Planner object
         """
         self.portals = portals
+        self.existing_links = list(existing_links or [])
         self.num_agents = num_agents
         self.verbose = verbose
         self.splitter_beam_width = 8
@@ -156,10 +160,69 @@ class Plan:
         # Initialize graph
         #
         self.graph = nx.DiGraph()
+        self.graph.graph['portals_gno'] = self.portals_gno
+        self.graph.graph['portals_dists'] = self.portals_dists
+        self.graph.link_order = []
+        self.graph.firstgen_fields = []
         for i, portal in enumerate(self.portals):
             self.graph.add_node(i)
             self.graph.nodes[i]['sbul'] = portal['sbul']
             self.graph.nodes[i]['keys'] = portal['keys']
+            self.graph.nodes[i]['under_existing_field'] = False
+
+        seen_links = set()
+        normalized_existing_links = []
+        for existing_order, raw_link in enumerate(self.existing_links):
+            try:
+                origin, destination = map(int, raw_link)
+            except (TypeError, ValueError) as error:
+                raise ValueError(
+                    "Existing links must contain two Portal indices.") \
+                    from error
+            if (origin not in self.graph or destination not in self.graph):
+                raise ValueError(
+                    "Existing Link {0} references a Portal outside the "
+                    "input list.".format(raw_link))
+            if origin == destination:
+                raise ValueError(
+                    "An existing Link cannot connect a Portal to itself.")
+            identity = frozenset((origin, destination))
+            if identity in seen_links:
+                raise ValueError(
+                    "Duplicate existing Link: {0}".format(raw_link))
+            for other in seen_links:
+                if geometry.links_cross(
+                        self.portals_gno, tuple(identity), tuple(other)):
+                    raise ValueError(
+                        "Existing Link {0} crosses another existing Link.".
+                        format(raw_link))
+            seen_links.add(identity)
+            normalized_existing_links.append((origin, destination))
+            self.graph.add_edge(
+                origin, destination, order=-1, reversible=False,
+                fields=[], depends=[], existing=True,
+                existing_order=existing_order)
+        self.existing_links = normalized_existing_links
+
+        existing_graph = nx.Graph()
+        existing_graph.add_nodes_from(self.graph.nodes)
+        existing_graph.add_edges_from(self.existing_links)
+        existing_field_vertices = set()
+        for anchor in existing_graph.nodes:
+            neighbors = sorted(existing_graph.neighbors(anchor))
+            for offset, portal1 in enumerate(neighbors):
+                for portal2 in neighbors[offset+1:]:
+                    if existing_graph.has_edge(portal1, portal2):
+                        existing_field_vertices.add(
+                            tuple(sorted((anchor, portal1, portal2))))
+
+        self.graph.preexisting_fields = []
+        for vertices in sorted(existing_field_vertices):
+            field = Field(vertices, exterior=True)
+            field.get_contents(self.portals_gno)
+            self.graph.preexisting_fields.append(field)
+            for portal in field.contents:
+                self.graph.nodes[portal]['under_existing_field'] = True
 
     def optimize(self, num_field_iterations=100, num_cpus=1,
                  splitter_beam_width=8, route_candidate_plans=3):
@@ -262,13 +325,17 @@ class Plan:
         print("Maxfield Plan Results:")
         print("    portals         = {0}".
               format(len(self.portals_gno)))
-        print("    links           = {0}".
+        print("    existing links  = {0}".
+              format(self.graph.num_existing_links))
+        print("    planned links   = {0}".
               format(self.graph.num_links))
-        print("    fields          = {0}".
+        print("    existing fields = {0}".
+              format(self.graph.num_existing_fields))
+        print("    new fields      = {0}".
               format(self.graph.num_fields))
         print("    max keys needed = {0}".
               format(self.graph.max_keys))
-        print("    AP from portals = {0}".
+        print("    AP from new portals = {0}".
               format(self.graph.ap_portals))
         print("    AP from links   = {0}".
               format(self.graph.ap_links))
@@ -319,7 +386,8 @@ class Plan:
                 route_errors.append((index, str(error)))
                 continue
             build_time = max(
-                assignment['depart'] for assignment in assignments)
+                (assignment['depart'] for assignment in assignments),
+                default=0)
             routed_candidates.append({
                 'graph': graph,
                 'assignments': assignments,

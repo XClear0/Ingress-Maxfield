@@ -26,7 +26,8 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import numpy as np
-from .field import can_add_outbound
+from .field import can_add_outbound, can_originate_link
+from .linkstate import ordered_planned_links
 
 def reorder_links_origin(graph):
     """
@@ -47,8 +48,7 @@ def reorder_links_origin(graph):
     #
     # Get links in order
     #
-    link_orders = [graph.edges[link]['order'] for link in graph.edges]
-    ordered_links = [link for _, link in sorted(zip(link_orders, list(graph.edges)))]
+    ordered_links = ordered_planned_links(graph)
     #
     # Move links that do not complete fields closer to another
     # link from the same origin portal
@@ -81,7 +81,8 @@ def reorder_links_origin(graph):
             # origin
             #
             if (first and first[0] < i and
-                can_add_outbound(graph, link[1])):
+                can_add_outbound(graph, link[1]) and
+                    can_originate_link(graph, link[1], link[0])):
                 #
                 # Add reversed link with the same properties, remove
                 # old edge, then move it
@@ -114,8 +115,7 @@ def get_path_length(graph, portals_dists):
     #
     # Get links in order
     #
-    link_orders = [graph.edges[link]['order'] for link in graph.edges]
-    ordered_links = [link for _, link in sorted(zip(link_orders, list(graph.edges)))]
+    ordered_links = ordered_planned_links(graph)
     #
     # Get origin portals and generate 2-D array of portals between
     # which we must travel
@@ -293,8 +293,7 @@ def reorder_links_depends(graph, portals_dists):
     #
     # Get links and dependencies in order
     #
-    link_orders = [graph.edges[link]['order'] for link in graph.edges]
-    ordered_links = [link for _, link in sorted(zip(link_orders, list(graph.edges)))]
+    ordered_links = ordered_planned_links(graph)
     ordered_links_depends = [graph.edges[link]['depends'] for link in ordered_links]
     #
     # Get the original travel distance

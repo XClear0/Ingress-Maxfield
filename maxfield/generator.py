@@ -28,7 +28,9 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 import copy
 import numpy as np
 from .fielder import Fielder
-from .direction import optimize_link_directions
+from .direction import DirectionError, optimize_link_directions
+from .linkstate import (existing_links, planned_in_degree,
+                        planned_links)
 from .reorder import reorder_links_origin
 from .reorder import reorder_links_depends
 from .reorder import get_path_length
@@ -136,7 +138,13 @@ class Generator:
         # undirected field geometry and AP while minimizing the largest
         # key shortage, subject to outbound-link limits.
         #
-        graph.direction_optimization = optimize_link_directions(graph)
+        try:
+            graph.direction_optimization = optimize_link_directions(graph)
+        except DirectionError:
+            graph.ap = -1
+            graph.length = np.inf
+            graph.max_keys = np.inf
+            return graph
         #
         # Re-ordering and direction optimization may have altered fields
         # and dependencies, so reset and re-determine
@@ -160,14 +168,18 @@ class Generator:
         # Determine the maximum number of keys needed for any portal
         #
         graph.max_keys = np.max([
-            graph.in_degree(i)-portal['keys']
+            planned_in_degree(graph, i)-portal['keys']
             for i, portal in enumerate(self.plan.portals)])
         #
         # Save link and field numbers to graph
         #
-        graph.num_links = len(graph.edges)
-        graph.num_fields = np.sum([len(graph.edges[link]['fields'])
-                                   for link in graph.edges])
+        graph.num_existing_links = len(existing_links(graph))
+        graph.num_links = len(planned_links(graph))
+        graph.num_existing_fields = len(
+            getattr(graph, 'preexisting_fields', []))
+        graph.num_fields = np.sum([
+            len(graph.edges[link]['fields'])
+            for link in planned_links(graph)])
         #
         # Get final walking length if this plan for one agent
         #
@@ -175,7 +187,11 @@ class Generator:
         #
         # Save attributes to graph and return
         #
-        graph.ap_portals = _AP_PER_PORTAL * len(self.plan.portals_gno)
+        linked_portals = {
+            portal for link in existing_links(graph) for portal in link}
+        graph.num_existing_portals = len(linked_portals)
+        graph.ap_portals = _AP_PER_PORTAL * (
+            len(self.plan.portals_gno)-graph.num_existing_portals)
         graph.ap_links = _AP_PER_LINK * graph.num_links
         graph.ap_fields = _AP_PER_FIELD * graph.num_fields
         graph.ap = graph.ap_portals + graph.ap_links + graph.ap_fields

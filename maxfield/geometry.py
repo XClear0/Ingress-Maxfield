@@ -27,6 +27,52 @@ August 2020 - A complete re-write of original Ingress Maxfield.
 
 import numpy as np
 
+
+def links_cross(points, link1, link2, tolerance=1e-12):
+    """Return True when two projected link segments intersect.
+
+    Shared endpoints are legal. Collinear overlap or touching a different
+    Portal is treated as a conflict, matching the conservative requirement
+    that an operation must not cross a Link which remains in Intel.
+    """
+    if set(link1) & set(link2):
+        return False
+
+    start1, end1 = points[list(link1)]
+    start2, end2 = points[list(link2)]
+
+    def orientation(start, end, point):
+        return ((end[0]-start[0])*(point[1]-start[1]) -
+                (end[1]-start[1])*(point[0]-start[0]))
+
+    def sign(value):
+        if value > tolerance:
+            return 1
+        if value < -tolerance:
+            return -1
+        return 0
+
+    sides = (
+        sign(orientation(start1, end1, start2)),
+        sign(orientation(start1, end1, end2)),
+        sign(orientation(start2, end2, start1)),
+        sign(orientation(start2, end2, end1)),
+    )
+    if sides[0] * sides[1] < 0 and sides[2] * sides[3] < 0:
+        return True
+
+    def on_segment(start, end, point):
+        return (min(start[0], end[0])-tolerance <= point[0] <=
+                max(start[0], end[0])+tolerance and
+                min(start[1], end[1])-tolerance <= point[1] <=
+                max(start[1], end[1])+tolerance)
+
+    return bool(
+        (sides[0] == 0 and on_segment(start1, end1, start2)) or
+        (sides[1] == 0 and on_segment(start1, end1, end2)) or
+        (sides[2] == 0 and on_segment(start2, end2, start1)) or
+        (sides[3] == 0 and on_segment(start2, end2, end1)))
+
 _R_EARTH = 6371000. # meters
 
 def calc_spherical_distances(LL):

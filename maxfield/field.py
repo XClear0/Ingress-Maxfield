@@ -28,6 +28,8 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 import itertools
 import numpy as np
 
+from . import geometry
+from .linkstate import is_existing_link
 from .rules import link_allowed_under_field
 
 _OUTGOING_LIMIT = 8
@@ -68,6 +70,34 @@ def can_add_outbound(graph, portal):
     return graph.out_degree(portal) < outbound_limit(graph, portal)
 
 
+def can_originate_link(graph, origin, destination):
+    """Return whether a new link may originate at this Portal now."""
+    if not graph.nodes[origin].get('under_existing_field', False):
+        return True
+    portals_dists = graph.graph.get('portals_dists')
+    if portals_dists is None:
+        return True
+    return link_allowed_under_field(portals_dists[origin, destination])
+
+
+def link_crosses_graph(graph, portal1, portal2):
+    """Return True when a proposed link crosses any retained graph link."""
+    portals_gno = graph.graph.get('portals_gno')
+    if portals_gno is None:
+        return False
+    proposed = (portal1, portal2)
+    return any(
+        geometry.links_cross(portals_gno, proposed, link)
+        for link in graph.edges)
+
+
+def _add_planned_edge(graph, origin, destination, order, reversible):
+    graph.add_edge(
+        origin, destination, order=order, reversible=reversible,
+        fields=[], depends=[], existing=False)
+    graph.link_order.append((origin, destination))
+
+
 def add_link(graph, portal1, portal2, reversible=False):
     """
     Add a link to the graph from portal1 to portal2, if possible.
@@ -95,28 +125,29 @@ def add_link(graph, portal1, portal2, reversible=False):
     if (graph.has_edge(portal1, portal2) or
             graph.has_edge(portal2, portal1)):
         return
+    if link_crosses_graph(graph, portal1, portal2):
+        raise DeadendError(
+            "A planned Link would cross an existing or planned Link.")
     #
     # Check that we haven't already reached the outgoing link limit
     #
     num_links = len(graph.link_order)
-    if can_add_outbound(graph, portal1):
+    if (can_add_outbound(graph, portal1) and
+            can_originate_link(graph, portal1, portal2)):
         #
         # Add the link from portal1 to portal2
         #
-        graph.add_edge(portal1, portal2, order=num_links,
-                       reversible=reversible,
-                       fields=[], depends=[])
-        graph.link_order.append((portal1, portal2))
+        _add_planned_edge(
+            graph, portal1, portal2, num_links, reversible)
         return
     #
     # If link is reversible and portal2 hasn't reached outgoing link
     # limit, add link from portal2 to portal1
     #
-    if reversible and can_add_outbound(graph, portal2):
-        graph.add_edge(portal2, portal1, order=num_links,
-                       reversible=reversible,
-                       fields=[], depends=[])
-        graph.link_order.append((portal2, portal1))
+    if (reversible and can_add_outbound(graph, portal2) and
+            can_originate_link(graph, portal2, portal1)):
+        _add_planned_edge(
+            graph, portal2, portal1, num_links, reversible)
         return
     #
     # Try reducing number of links from portal1, then add link
@@ -125,12 +156,14 @@ def add_link(graph, portal1, portal2, reversible=False):
     try:
         is_reversible, p1other = \
             zip(*[((graph.edges[portal1, link[1]]['reversible'] and
-                    can_add_outbound(graph, link[1])), link[1])
+                    can_add_outbound(graph, link[1]) and
+                    can_originate_link(graph, link[1], portal1)), link[1])
                   for link in graph.edges(portal1)])
     except ValueError:
         # none are reversible
         is_reversible = []
-    if np.sum(is_reversible) > 0:
+    if (np.sum(is_reversible) > 0 and
+            can_originate_link(graph, portal1, portal2)):
         #
         # Reverse one from portal1
         #
@@ -142,10 +175,8 @@ def add_link(graph, portal1, portal2, reversible=False):
         #
         # Add link from portal1 to portal2
         #
-        graph.add_edge(portal1, portal2, order=num_links,
-                       reversible=reversible,
-                       fields=[], depends=[])
-        graph.link_order.append((portal1, portal2))
+        _add_planned_edge(
+            graph, portal1, portal2, num_links, reversible)
         return
     #
     # If reversible, try reducing number of links from portal2,
@@ -154,12 +185,14 @@ def add_link(graph, portal1, portal2, reversible=False):
     try:
         is_reversible, p2other = \
             zip(*[((graph.edges[portal2, link[1]]['reversible'] and
-                    can_add_outbound(graph, link[1])), link[1])
+                    can_add_outbound(graph, link[1]) and
+                    can_originate_link(graph, link[1], portal2)), link[1])
                   for link in graph.edges(portal2)])
     except ValueError:
         # none are reversible
         is_reversible = []
-    if reversible and np.sum(is_reversible) > 0:
+    if (reversible and np.sum(is_reversible) > 0 and
+            can_originate_link(graph, portal2, portal1)):
         #
         # Reverse one from portal2
         #
@@ -171,10 +204,8 @@ def add_link(graph, portal1, portal2, reversible=False):
         #
         # Add new one
         #
-        graph.add_edge(portal2, portal1, order=num_links,
-                       reversible=reversible,
-                       fields=[], depends=[])
-        graph.link_order.append((portal2, portal1))
+        _add_planned_edge(
+            graph, portal2, portal1, num_links, reversible)
         return
     #
     # No options
@@ -314,10 +345,15 @@ class Field:
         # Check that this field hasn't already been completed by
         # neighbors
         #
-        if ((graph.has_edge(self.vertices[0], self.vertices[1]) or
-             graph.has_edge(self.vertices[1], self.vertices[0])) and
-                (graph.has_edge(self.vertices[0], self.vertices[2]) or
-                 graph.has_edge(self.vertices[2], self.vertices[0]))):
+        anchor_links = []
+        for target in self.vertices[1:]:
+            if graph.has_edge(self.vertices[0], target):
+                anchor_links.append((self.vertices[0], target))
+            elif graph.has_edge(target, self.vertices[0]):
+                anchor_links.append((target, self.vertices[0]))
+        if (len(anchor_links) == 2 and
+                not all(is_existing_link(graph, link)
+                        for link in anchor_links)):
             raise DeadendError("Final vertex completed by neighbor(s)")
         #
         # Find portals within this field, and split into children
@@ -404,31 +440,40 @@ class Field:
                  if graph.has_edge(link[0], link[1])]
         if len(links) != 3:
             raise ValueError("Field does not have three edges!")
-        link_orders = [graph.edges[link]['order'] for link in links]
+        planned_links = [link for link in links
+                         if not is_existing_link(graph, link)]
         #
-        # Determine which link is last and completes this field
+        # Determine which new link is last and completes this field. If all
+        # three links already exist, the field is active before the operation
+        # and contributes neither a new action nor AP.
         #
-        lastlink = links[np.argmax(link_orders)]
-        graph.edges[lastlink]['fields'].append(self.vertices)
+        lastlink = None
+        if planned_links:
+            link_orders = [graph.edges[link]['order']
+                           for link in planned_links]
+            lastlink = planned_links[np.argmax(link_orders)]
+            graph.edges[lastlink]['fields'].append(self.vertices)
         #
         # If not exterior, the last link depends on the other two.
         # Childless, exterior fields can be built in any order.
         #
-        if not self.exterior:
-            links.remove(lastlink)
-            graph.edges[lastlink]['depends'].extend(links)
+        if lastlink is not None and not self.exterior:
+            dependencies = [link for link in planned_links
+                            if link != lastlink]
+            graph.edges[lastlink]['depends'].extend(dependencies)
         #
         # Otherwise, if the field has children, only the link
         # opposite to the anchor portal is a dependency
         #
-        elif self.children:
+        elif lastlink is not None and self.children:
             #
             # Determine which link is opposite. It is the one not
             # containing the anchor portal
             #
-            opplink = [
-                link for link in links if self.vertices[0] not in link][0]
-            graph.edges[lastlink]['depends'].append(opplink)
+            opplink = [link for link in planned_links
+                       if self.vertices[0] not in link]
+            if opplink:
+                graph.edges[lastlink]['depends'].append(opplink[0])
         #
         # Assign fields to childrens' links
         #
@@ -438,6 +483,8 @@ class Field:
         # All links starting from within this field have to be
         # completed first
         #
+        if lastlink is None:
+            return
         if portals_dists is None:
             graph.edges[lastlink]['depends'].extend(self.contents)
         else:
@@ -449,6 +496,8 @@ class Field:
             long_outbound_links = []
             for portal in self.contents:
                 for target in graph.successors(portal):
+                    if is_existing_link(graph, (portal, target)):
+                        continue
                     if not link_allowed_under_field(
                             portals_dists[portal, target]):
                         long_outbound_links.append((portal, target))

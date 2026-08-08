@@ -7,6 +7,7 @@ import itertools
 import numpy as np
 
 from .field import Field, outbound_limit
+from .linkstate import existing_links
 
 
 def _edge(portal1, portal2):
@@ -61,12 +62,16 @@ def _state_score(state, graph):
     """Score a partial split tree by executability-oriented lower bounds."""
     degrees = {portal: 0 for portal in graph.nodes}
     for portal1, portal2 in state['edges']:
+        if (portal1, portal2) in state['existing_edges']:
+            continue
         degrees[portal1] += 1
         degrees[portal2] += 1
 
     # At least degree-outbound_limit incident links must target a portal.
     unavoidable_shortage = max(
-        max(0, degrees[portal]-outbound_limit(graph, portal)) -
+        max(0, degrees[portal] -
+            max(0, outbound_limit(graph, portal)-
+                graph.out_degree(portal))) -
         graph.nodes[portal].get('keys', 0)
         for portal in graph.nodes)
 
@@ -127,6 +132,8 @@ def plan_field_splits(field, graph, portals_gno, beam_width=8,
 
     initial_edges = {
         _edge(origin, target) for origin, target in graph.edges}
+    initial_existing_edges = {
+        _edge(origin, target) for origin, target in existing_links(graph)}
     initial_edges.update(
         _edge(portal1, portal2)
         for portal1, portal2 in itertools.combinations(field.vertices, 2))
@@ -135,6 +142,7 @@ def plan_field_splits(field, graph, portals_gno, beam_width=8,
                      tuple(field.contents))],
         'splits': {},
         'edges': initial_edges,
+        'existing_edges': initial_existing_edges,
         'imbalance': 0,
         'tie': float(np.random.random()),
     }]
@@ -184,6 +192,7 @@ def plan_field_splits(field, graph, portals_gno, beam_width=8,
                     'pending': pending,
                     'splits': splits,
                     'edges': edges,
+                    'existing_edges': state['existing_edges'],
                     'imbalance': imbalance,
                     'tie': float(np.random.random()),
                 })

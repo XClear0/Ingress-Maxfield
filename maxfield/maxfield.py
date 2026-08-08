@@ -33,16 +33,15 @@ from . import tuning
 
 __version__ = '4.0'
 
-def read_portal_file(filename):
+def read_plan_file(filename):
     """
-    Read a formatted portal file and return a list of portal
-    coordinates
+    Read portals and optional existing-link directives from a plan file.
 
     Inputs:
       filename :: string
         The filename for the portal list
 
-    Returns: portals
+    Returns: portals, existing_links
       portals :: N-length array of dictionaries
         For each portal:
         'name' the portal name
@@ -50,14 +49,17 @@ def read_portal_file(filename):
         'lat' the latitude in degrees
         'keys' the number of keys in hand for this portal
         'sbul' True if portal has SBUL
+      existing_links :: list of (origin, destination) portal indices
+        Directed links which already exist and must remain in Intel.
     """
     #
     # Loop over lines in portal file, determine portal coordinates
     # and other properties
     #
     portals = []
-    with open(filename, 'r') as fin:
-        for line in fin:
+    existing_link_names = []
+    with open(filename, 'r', encoding='utf-8-sig') as fin:
+        for line_number, line in enumerate(fin, 1):
             #
             # Skip commented/empty lines, remove comments and newline
             #
@@ -74,7 +76,16 @@ def read_portal_file(filename):
             # remaining parts are Intel URL, number of keys, and/or
             # SBUL
             #
-            parts = line.split(';')
+            parts = [part.strip() for part in line.split(';')]
+            if parts[0].upper() == 'EXISTING_LINK':
+                if (len(parts) != 3 or not parts[1] or not parts[2]):
+                    raise ValueError(
+                        "Line {0}: EXISTING_LINK requires an origin and "
+                        "destination Portal name.".format(line_number))
+                existing_link_names.append(
+                    (parts[1], parts[2], line_number))
+                continue
+
             name = parts[0]
             lon = None
             lat = None
@@ -159,6 +170,43 @@ def read_portal_file(filename):
             #
             portals.append({'name':name, 'lon':lon, 'lat':lat,
                             'keys': keys, 'sbul': sbul})
+    name_indices = {}
+    for index, portal in enumerate(portals):
+        name_indices.setdefault(portal['name'], []).append(index)
+
+    existing_links = []
+    undirected_links = set()
+    for origin_name, destination_name, line_number in existing_link_names:
+        endpoints = []
+        for name in (origin_name, destination_name):
+            matches = name_indices.get(name, [])
+            if not matches:
+                raise ValueError(
+                    "Line {0}: existing Link references unknown Portal "
+                    "name: {1}".format(line_number, name))
+            if len(matches) > 1:
+                raise ValueError(
+                    "Line {0}: existing Link Portal name is ambiguous: "
+                    "{1}".format(line_number, name))
+            endpoints.append(matches[0])
+        origin, destination = endpoints
+        if origin == destination:
+            raise ValueError(
+                "Line {0}: an existing Link cannot connect a Portal to "
+                "itself.".format(line_number))
+        identity = frozenset((origin, destination))
+        if identity in undirected_links:
+            raise ValueError(
+                "Line {0}: duplicate existing Link between {1} and {2}.".
+                format(line_number, origin_name, destination_name))
+        undirected_links.add(identity)
+        existing_links.append((origin, destination))
+    return portals, existing_links
+
+
+def read_portal_file(filename):
+    """Read only Portal rows, preserving the historical public API."""
+    portals, _ = read_plan_file(filename)
     return portals
 
 def maxfield(filename, num_agents=1, num_field_iterations=None,
@@ -232,15 +280,17 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     #
     # Read portal file
     #
-    portals = read_portal_file(filename)
+    portals, existing_links = read_plan_file(filename)
     if verbose:
-        print("Found {0} portals in portal file: {1}".
-              format(len(portals), filename))
+        print("Found {0} portals and {1} existing links in plan file: {2}".
+              format(len(portals), len(existing_links), filename))
         print()
     #
     # Initialize Plan
     #
-    plan = Plan(portals, num_agents=num_agents, verbose=verbose)
+    plan = Plan(
+        portals, num_agents=num_agents, verbose=verbose,
+        existing_links=existing_links)
     auto_search = any(value is None for value in (
         num_field_iterations, num_cpus, splitter_beam_width,
         route_candidate_plans))

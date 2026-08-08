@@ -12,3 +12,4 @@ output
 frames
 example/*
 !example/example_portals.txt
+!example/example_existing_links.txt

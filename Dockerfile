@@ -21,7 +21,7 @@ COPY maxfield ./maxfield
 RUN python -m pip install --constraint constraints.txt . \
     && maxfield-plan --version
 
-COPY example/example_portals.txt ./example/example_portals.txt
+COPY example/*.txt ./example/
 
 ENTRYPOINT ["maxfield-plan"]
 CMD ["--help"]

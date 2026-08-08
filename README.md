@@ -241,6 +241,38 @@ Rules:
 - Portal names must not contain `;` or `#`.
 - Duplicate portal coordinates are skipped.
 
+### Continue from links already in Intel
+
+Retained friendly links can be declared anywhere in the same file after (or
+before) their Portal rows:
+
+```text
+EXISTING_LINK; Portal Alpha; Portal Bravo
+```
+
+This records the directed link `Portal Alpha → Portal Bravo`. Both endpoint
+names must exactly match unique Portal rows in the file. Existing links are
+treated as current Intel state:
+
+- they remain fixed, cannot be reversed, and consume outbound-link capacity;
+- a Portal already above its current outbound limit is accepted, but cannot
+  originate another planned link;
+- new links may reuse them as field edges but cannot duplicate or cross them;
+- they require no new key, link action, walking step, or link AP;
+- triangles made entirely from existing links are active from the start, so
+  later outbound links from their interiors must obey the 2,000 m rule;
+- existing fields and linked Portal capture/deploy AP are not counted as new
+  AP; and
+- static and animated link maps draw existing state as dashed gray links.
+
+Only use this directive for friendly links which will remain during the
+operation. Both endpoints are planning candidates and must be present in the
+Portal list. Include every retained link that could constrain or cross the
+planned area; omitted Intel state cannot be validated by Maxfield.
+
+See [`example/example_existing_links.txt`](example/example_existing_links.txt)
+for a complete continuation-planning example.
+
 See [`example/example_portals.txt`](example/example_portals.txt) for a complete
 input file.
 
@@ -335,7 +367,8 @@ documentation for API setup and quotas.
 
 ## How plan selection works
 
-1. Maxfield generates exterior triangulations and recursively splits their
+1. Maxfield seeds retained Intel links, rejects crossing candidates, then
+   generates compatible exterior triangulations and recursively splits their
    interiors into candidate field trees.
 2. A bounded beam search keeps promising splitters based on portal degree,
    estimated key pressure, and child-triangle balance. Randomized construction

@@ -31,6 +31,7 @@ import numpy as np
 
 from .direction import DirectionError, optimize_link_directions
 from .field import Field, DeadendError, outbound_limit
+from .linkstate import planned_in_degree
 from .splitter import plan_field_splits
 
 # Number of attempts to complete a field in the event of a deadend
@@ -57,7 +58,8 @@ def anchor_variants(vertices):
 def _graph_pressure_score(graph, direction_result):
     """Rank a trial graph by current key and outbound-link pressure."""
     shortages = [
-        graph.in_degree(portal) - graph.nodes[portal].get('keys', 0)
+        planned_in_degree(graph, portal) -
+        graph.nodes[portal].get('keys', 0)
         for portal in graph.nodes]
     outbound_pressure = [
         graph.out_degree(portal) / outbound_limit(graph, portal)

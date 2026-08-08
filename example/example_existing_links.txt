@@ -1,0 +1,10 @@
+# Four candidate Portals with an existing outer triangle.
+Existing Alpha; https://intel.ingress.com/intel?ll=0.000000,0.000000&z=17&pll=0.000000,0.000000
+Existing Bravo; https://intel.ingress.com/intel?ll=0.000000,0.010000&z=17&pll=0.000000,0.010000
+Existing Charlie; https://intel.ingress.com/intel?ll=0.010000,0.000000&z=17&pll=0.010000,0.000000
+Interior Delta; https://intel.ingress.com/intel?ll=0.003000,0.003000&z=17&pll=0.003000,0.003000
+
+# Direction is origin -> destination. Both names must match Portal rows.
+EXISTING_LINK; Existing Alpha; Existing Bravo
+EXISTING_LINK; Existing Bravo; Existing Charlie
+EXISTING_LINK; Existing Charlie; Existing Alpha
