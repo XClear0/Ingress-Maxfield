@@ -33,6 +33,32 @@ from . import tuning
 
 __version__ = '4.0'
 
+
+def _report_search_configuration(plan, settings, interior_count,
+                                 auto_search):
+    """Print only search settings which the selected planner will use."""
+    if plan.prefer_continuation_planner:
+        print("Planner selection: constrained existing-Link continuation "
+              "(dense closed mesh detected).")
+        print("Legacy field-search parameters --num_field_iterations, "
+              "--num_cpus, --splitter_beam_width, and "
+              "--max_field_attempts are bypassed for this plan.")
+        print()
+        return
+    if not auto_search:
+        return
+    print("Auto-tuned search: {0} iterations, {1} CPU(s), "
+          "beam width {2}, {3} route candidate(s), "
+          "{4} attempts/candidate "
+          "({5} interior portals, {6} available memory).".
+          format(
+              settings['num_field_iterations'], settings['num_cpus'],
+              settings['splitter_beam_width'],
+              settings['route_candidate_plans'],
+              settings['max_field_attempts'], interior_count,
+              tuning.format_memory(settings['memory_bytes'])))
+    print()
+
 def read_plan_file(filename):
     """
     Read portals and optional existing-link directives from a plan file.
@@ -313,17 +339,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     splitter_beam_width = settings['splitter_beam_width']
     route_candidate_plans = settings['route_candidate_plans']
     max_field_attempts = settings['max_field_attempts']
-    if auto_search:
-        print("Auto-tuned search: {0} iterations, {1} CPU(s), "
-              "beam width {2}, {3} route candidate(s), "
-              "{4} attempts/candidate "
-              "({5} interior portals, {6} available memory).".
-              format(
-                  num_field_iterations, num_cpus, splitter_beam_width,
-                  route_candidate_plans, max_field_attempts,
-                  interior_count,
-                  tuning.format_memory(settings['memory_bytes'])))
-        print()
+    _report_search_configuration(
+        plan, settings, interior_count, auto_search)
     #
     # Optimize Plan
     #

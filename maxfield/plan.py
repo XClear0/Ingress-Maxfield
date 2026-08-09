@@ -288,8 +288,7 @@ class Plan:
         continuation_result = None
         if self.prefer_continuation_planner:
             if self.verbose:
-                print("Dense existing-Link mesh detected; using the "
-                      "constrained continuation planner.")
+                print("Starting constrained continuation planning.")
                 start_time = time.time()
             continuation_result = \
                 generator.generate_continuation_fallback()
