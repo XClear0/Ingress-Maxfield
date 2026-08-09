@@ -16,6 +16,7 @@ class RuntimeTuningTests(unittest.TestCase):
         self.assertEqual(settings['splitter_beam_width'], 8)
         self.assertEqual(settings['num_field_iterations'], 320)
         self.assertEqual(settings['route_candidate_plans'], 1)
+        self.assertEqual(settings['max_field_attempts'], 240)
 
     def test_large_input_uses_bounded_randomized_search(self):
         settings = tuning.resolve_runtime_defaults(
@@ -26,6 +27,7 @@ class RuntimeTuningTests(unittest.TestCase):
         self.assertEqual(settings['splitter_beam_width'], 0)
         self.assertEqual(settings['num_field_iterations'], 128)
         self.assertEqual(settings['route_candidate_plans'], 1)
+        self.assertEqual(settings['max_field_attempts'], 308)
 
     def test_memory_constrains_automatic_workers(self):
         settings = tuning.resolve_runtime_defaults(
@@ -42,18 +44,25 @@ class RuntimeTuningTests(unittest.TestCase):
             portal_count=77, interior_count=64, num_agents=2,
             num_field_iterations=7, num_cpus=0,
             splitter_beam_width=5, route_candidate_plans=4,
+            max_field_attempts=19,
             cpu_count=16, memory_bytes=2 * GIB)
 
         self.assertEqual(settings['num_field_iterations'], 7)
         self.assertEqual(settings['num_cpus'], 16)
         self.assertEqual(settings['splitter_beam_width'], 5)
         self.assertEqual(settings['route_candidate_plans'], 4)
+        self.assertEqual(settings['max_field_attempts'], 19)
 
     def test_invalid_explicit_search_values_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'num_field_iterations'):
             tuning.resolve_runtime_defaults(
                 portal_count=10, interior_count=2, num_agents=1,
                 num_field_iterations=0, cpu_count=4,
+                memory_bytes=4 * GIB)
+        with self.assertRaisesRegex(ValueError, 'max_field_attempts'):
+            tuning.resolve_runtime_defaults(
+                portal_count=10, interior_count=2, num_agents=1,
+                max_field_attempts=0, cpu_count=4,
                 memory_bytes=4 * GIB)
 
 

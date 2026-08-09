@@ -133,10 +133,22 @@ def _auto_iteration_count(interior_count, workers, beam_width):
     return min(1000, max(32, workers * waves))
 
 
+def _auto_field_attempt_limit(portal_count, interior_count):
+    """Bound recursive retries within each independently randomized plan."""
+    if interior_count <= 24:
+        attempts_per_portal = 12
+    elif interior_count <= 56:
+        attempts_per_portal = 8
+    else:
+        attempts_per_portal = 4
+    return max(128, portal_count * attempts_per_portal)
+
+
 def resolve_runtime_defaults(portal_count, interior_count, num_agents,
                              num_field_iterations=None, num_cpus=None,
                              splitter_beam_width=None,
                              route_candidate_plans=None,
+                             max_field_attempts=None,
                              cpu_count=None, memory_bytes=None):
     """Resolve optional search settings from input size and resources.
 
@@ -198,11 +210,20 @@ def resolve_runtime_defaults(portal_count, interior_count, num_agents,
     if route_candidates < 1:
         raise ValueError("route_candidate_plans must be at least 1")
 
+    if max_field_attempts is None:
+        field_attempts = _auto_field_attempt_limit(
+            portal_count, interior_count)
+    else:
+        field_attempts = int(max_field_attempts)
+    if field_attempts < 1:
+        raise ValueError("max_field_attempts must be at least 1")
+
     return {
         'num_field_iterations': iterations,
         'num_cpus': workers,
         'splitter_beam_width': beam_width,
         'route_candidate_plans': route_candidates,
+        'max_field_attempts': field_attempts,
         'detected_cpus': detected_cpus,
         'memory_bytes': detected_memory,
     }

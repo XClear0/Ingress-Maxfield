@@ -12,7 +12,7 @@ class _AutoDefaultFormatter(argparse.ArgumentDefaultsHelpFormatter):
 
     _AUTO_DESTINATIONS = {
         'num_field_iterations', 'num_cpus', 'splitter_beam_width',
-        'route_candidate_plans', 'skip_step_plots',
+        'route_candidate_plans', 'max_field_attempts', 'skip_step_plots',
     }
 
     def _get_help_string(self, action):
@@ -61,6 +61,10 @@ def build_parser():
         help=('Equal-AP, equal-key field plans compared using actual '
               'multi-agent completion time. By default this decreases '
               'for large inputs and is 1 with one agent.'))
+    parser.add_argument(
+        '--max_field_attempts', type=int, default=None,
+        help=('Maximum recursive retry attempts within each field-plan '
+              'candidate. By default this is bounded from input size.'))
     parser.add_argument(
         '--max_route_solutions', type=int, default=1000,
         help=('Approximate total route-solution budget divided among '

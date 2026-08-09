@@ -217,7 +217,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
              res_colors=False, google_api_key=None,
              google_api_secret=None, output_csv=False, verbose=False,
              splitter_beam_width=None, route_candidate_plans=None,
-             map_provider='auto', amap_api_key=None):
+             max_field_attempts=None, map_provider='auto',
+             amap_api_key=None):
     """
     Given a portal list file, determine the optimal linking and
     fielding strategy to maximize AP, minimize the maximum number of
@@ -242,6 +243,9 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
       route_candidate_plans :: integer
         Number of equal-AP, equal-key plans evaluated using actual
         multi-agent completion time. None selects an input-aware default.
+      max_field_attempts :: integer
+        Maximum recursive retries within each independently generated field
+        candidate. None selects an input-size-aware bound.
       max_route_solutions :: integer
         Approximate total solution budget divided among retained field plans.
       max_route_runtime :: integer
@@ -294,7 +298,7 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         existing_links=existing_links)
     auto_search = any(value is None for value in (
         num_field_iterations, num_cpus, splitter_beam_width,
-        route_candidate_plans))
+        route_candidate_plans, max_field_attempts))
     interior_count = len(portals)-len(plan.perim_portals)
     settings = tuning.resolve_runtime_defaults(
         portal_count=len(portals), interior_count=interior_count,
@@ -302,18 +306,22 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         num_field_iterations=num_field_iterations,
         num_cpus=num_cpus,
         splitter_beam_width=splitter_beam_width,
-        route_candidate_plans=route_candidate_plans)
+        route_candidate_plans=route_candidate_plans,
+        max_field_attempts=max_field_attempts)
     num_field_iterations = settings['num_field_iterations']
     num_cpus = settings['num_cpus']
     splitter_beam_width = settings['splitter_beam_width']
     route_candidate_plans = settings['route_candidate_plans']
+    max_field_attempts = settings['max_field_attempts']
     if auto_search:
         print("Auto-tuned search: {0} iterations, {1} CPU(s), "
-              "beam width {2}, {3} route candidate(s) "
-              "({4} interior portals, {5} available memory).".
+              "beam width {2}, {3} route candidate(s), "
+              "{4} attempts/candidate "
+              "({5} interior portals, {6} available memory).".
               format(
                   num_field_iterations, num_cpus, splitter_beam_width,
-                  route_candidate_plans, interior_count,
+                  route_candidate_plans, max_field_attempts,
+                  interior_count,
                   tuning.format_memory(settings['memory_bytes'])))
         print()
     #
@@ -322,7 +330,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     plan.optimize(num_field_iterations=num_field_iterations,
                   num_cpus=num_cpus,
                   splitter_beam_width=splitter_beam_width,
-                  route_candidate_plans=route_candidate_plans)
+                  route_candidate_plans=route_candidate_plans,
+                  max_field_attempts=max_field_attempts)
     #
     # Determine agent link assignments
     #

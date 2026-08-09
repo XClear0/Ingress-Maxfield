@@ -26,11 +26,13 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import copy
+from collections import Counter
 
 import numpy as np
 
 from .direction import DirectionError, optimize_link_directions
-from .field import Field, DeadendError, outbound_limit
+from .field import (Field, DeadendError, SearchLimitError,
+                    outbound_limit)
 from .linkstate import planned_in_degree
 from .splitter import plan_field_splits
 
@@ -104,7 +106,8 @@ class Fielder:
     The Fielder object handles the field generation for a plan.
     """
     def __init__(self, graph, portals_gno,
-                 splitter_beam_width=_DEFAULT_SPLITTER_BEAM_WIDTH):
+                 splitter_beam_width=_DEFAULT_SPLITTER_BEAM_WIDTH,
+                 max_attempts=None):
         """
         Create a new Fielder object.
 
@@ -116,6 +119,9 @@ class Fielder:
           splitter_beam_width :: integer
             Number of recursive splitter plans retained during beam search.
             Set to 0 to use only randomized splitter selection.
+          max_attempts :: integer or None
+            Maximum total randomized field-build attempts for this candidate.
+            None retains unbounded legacy behavior.
 
         Returns: fielder
           fielder :: fielder.Fielder object
@@ -124,6 +130,23 @@ class Fielder:
         self.graph = graph
         self.portals_gno = portals_gno
         self.splitter_beam_width = splitter_beam_width
+        self.max_attempts = max_attempts
+        self.attempts = 0
+        self.failure_counts = Counter()
+        if max_attempts is not None:
+            self.graph.graph['_field_search_budget'] = {
+                'limit': max_attempts * 32,
+                'used': 0,
+            }
+
+    def begin_attempt(self):
+        """Consume one candidate-wide retry allowance."""
+        if (self.max_attempts is not None and
+                self.attempts >= self.max_attempts):
+            raise SearchLimitError(
+                "Field candidate exhausted its {0} attempt budget.".
+                format(self.max_attempts))
+        self.attempts += 1
 
     def reset(self, num_links, num_firstgen):
         """
@@ -214,6 +237,7 @@ class Fielder:
             # Try to build fields within this field
             #
             for attempt in range(_N_FIELD_ATTEMPTS):
+                self.begin_attempt()
                 # Try the best complete beam plans first. If link-direction
                 # constraints reject all of them, retain the original random
                 # construction as a robust fallback.
@@ -227,7 +251,8 @@ class Fielder:
                     fld.build_final_links(
                         self.graph, self.portals_gno)
                     break
-                except DeadendError:
+                except DeadendError as error:
+                    self.failure_counts[error.explain] += 1
                     self.reset(num_links, num_firstgen)
             else:
                 # build did not succeed, move on to next permutation
@@ -239,6 +264,8 @@ class Fielder:
             new_perim_portals = \
                 perim_portals[perim_portals != perim_portals[i]]
             if not self.make_fields(new_perim_portals):
+                self.failure_counts[
+                    'Neighboring perimeter recursion failed.'] += 1
                 self.reset(num_links, num_firstgen)
                 # move on to next permutation
                 continue

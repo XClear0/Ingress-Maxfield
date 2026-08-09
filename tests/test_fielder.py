@@ -3,8 +3,8 @@ import unittest
 import networkx as nx
 import numpy as np
 
-from maxfield.field import Field
-from maxfield.fielder import anchor_variants, rank_field_candidates
+from maxfield.field import Field, SearchLimitError
+from maxfield.fielder import Fielder, anchor_variants, rank_field_candidates
 
 
 def make_graph(num_portals, keys=None):
@@ -19,6 +19,16 @@ def make_graph(num_portals, keys=None):
 
 
 class FielderLookaheadTests(unittest.TestCase):
+    def test_candidate_attempt_budget_stops_unbounded_retries(self):
+        graph = make_graph(3)
+        fielder = Fielder(
+            graph, np.zeros((3, 2)), max_attempts=1)
+
+        fielder.begin_attempt()
+
+        with self.assertRaisesRegex(SearchLimitError, 'attempt budget'):
+            fielder.begin_attempt()
+
     def test_anchor_variants_try_each_portal_once(self):
         variants = anchor_variants([4, 7, 9])
 
@@ -79,6 +89,25 @@ class FielderLookaheadTests(unittest.TestCase):
         # link, wasting its stocked-key advantage. Another root lets the
         # reversible links target portal 0 instead.
         self.assertEqual(ranked[0].vertices[0], 1)
+
+    def test_field_contents_are_vectorized_and_cached_by_vertices(self):
+        portals_gno = np.array([
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [0.0, 10.0],
+            [2.0, 2.0],
+            [8.0, 8.0],
+        ])
+        cache = {}
+        first = Field([0, 1, 2])
+        reversed_field = Field([2, 1, 0])
+
+        first.get_contents(portals_gno, cache)
+        reversed_field.get_contents(portals_gno, cache)
+
+        self.assertEqual(first.contents, [3])
+        self.assertEqual(reversed_field.contents, [3])
+        self.assertEqual(cache[(0, 1, 2)], (3,))
 
 
 if __name__ == '__main__':

@@ -176,6 +176,7 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | `-c`, `--num_cpus` | auto | Workers selected from CPU affinity and available/cgroup memory. Values below `1` force all visible CPUs. |
 | `--splitter_beam_width` | auto | Wide beam for small inputs, narrower beam for medium inputs, and randomized splitting for very large interiors. |
 | `--route_candidate_plans` | auto | `1` for one agent; bounded by input size for multi-agent route comparison. |
+| `--max_field_attempts` | auto | Per-candidate retry budget. It prevents one impossible field tree from keeping a worker busy indefinitely. |
 | `--max_route_solutions` | `1000` | Approximate total route-solution budget. |
 | `--max_route_runtime` | `60` | Approximate total routing runtime budget in seconds. |
 | `-o`, `--outdir` | `.` | Output directory. |
@@ -197,6 +198,9 @@ When search options are omitted, Maxfield recalculates them for every input:
 - Candidate counts are expressed as a bounded number of parallel worker waves,
   so a 16-core machine searches more candidates than a 4-core machine without
   multiplying expected wall-clock time by four.
+- Each candidate also has an input-sized retry/work budget. Completed
+  multiprocessing results are consumed out of order, so one slow early task no
+  longer hides progress made by other workers.
 - Verbose runs report field-generation progress in roughly 10% increments.
 - After routing, the actual schedule is used to estimate animation frame count
   and GIF working memory. Static maps are still produced when an unsafe GIF is
@@ -268,6 +272,15 @@ are treated as current Intel state:
 - existing fields and linked Portal capture/deploy AP are not counted as new
   AP; and
 - static and animated link maps draw existing state as dashed gray links.
+
+When those links already form a dense closed mesh, Maxfield detects that the
+legacy stacked-field tree is no longer a suitable representation. It then uses
+a constrained continuation planner: retain the Intel graph, add shortest legal
+non-crossing links, allow each new link to complete at most two fields, optimize
+link directions, and replay the complete order against dependencies and the
+2,000 m link-under-field rule. Sparse existing-link inputs still compare this
+deterministic baseline with bounded stacked-field candidates and keep the
+higher-AP result.
 
 Only use this directive for friendly links which will remain during the
 operation. Both endpoints are planning candidates and must be present in the
@@ -369,13 +382,15 @@ documentation for API setup and quotas.
 | Portals are displaced by several hundred meters in one direction | Intel URLs are expected to contain original WGS-84 portal coordinates. Do not pre-convert the input to GCJ-02; doing so would apply the China offset twice. |
 | Portals are compressed toward the image center | Rebuild the Docker image so it contains the current AMap 512-pixel projection fix: `docker build -t maxfield .`. Merely mounting the repository does not replace the package installed in an old image. |
 | A portal differs slightly from an AMap POI label | The portal coordinate comes from the Intel URL, while the label is AMap's separate POI data. Compare against the exact portal location rather than a nearby label or building centroid. |
+| Field generation runs for a long time | Rebuild the image to include bounded candidate search and dense-mesh continuation. Use `--verbose` to see progress; lower `--max_field_attempts` for a faster bounded search or raise it only when intentionally trading time for more randomized exploration. |
 
 ## How plan selection works
 
-1. Maxfield seeds retained Intel links, rejects crossing candidates, then
-   generates compatible exterior triangulations and recursively splits their
+1. Maxfield seeds retained Intel links and rejects crossing candidates. Dense
+   closed Intel meshes use constrained incremental continuation; other inputs
+   generate compatible exterior triangulations and recursively split their
    interiors into candidate field trees.
-2. A bounded beam search keeps promising splitters based on portal degree,
+2. A bounded beam/retry search keeps promising splitters based on portal degree,
    estimated key pressure, and child-triangle balance. Randomized construction
    remains a fallback.
 3. Legal root anchors are trial-built so fixed jet-link direction and outbound
@@ -389,8 +404,9 @@ documentation for API setup and quotas.
    implemented link-under-field rule.
 
 This search is bounded rather than exhaustive. Increasing
-`--num_field_iterations`, `--splitter_beam_width`, route budgets, or the number
-of route candidates can improve results at the cost of runtime.
+`--num_field_iterations`, `--max_field_attempts`, `--splitter_beam_width`, route
+budgets, or the number of route candidates can improve results at the cost of
+runtime.
 
 ## Output files
 

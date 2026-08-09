@@ -46,6 +46,22 @@ class DeadendError(Exception):
         self.explain = message
 
 
+class SearchLimitError(RuntimeError):
+    """Raised when one field candidate exhausts its work budget."""
+
+
+def consume_search_work(graph, units=1):
+    """Charge deterministic work units to the current field candidate."""
+    budget = graph.graph.get('_field_search_budget')
+    if budget is None:
+        return
+    budget['used'] += units
+    if budget['used'] > budget['limit']:
+        raise SearchLimitError(
+            "Field candidate exhausted its {0} work-unit budget.".
+            format(budget['limit']))
+
+
 def outbound_limit(graph, portal):
     """Return the maximum number of outbound links for a portal."""
     if graph.nodes[portal]['sbul']:
@@ -86,9 +102,27 @@ def link_crosses_graph(graph, portal1, portal2):
     if portals_gno is None:
         return False
     proposed = (portal1, portal2)
+
+    # Existing links never change during candidate construction. Cache the
+    # result against that fixed set so randomized retries do not repeat the
+    # same geometry checks hundreds of times.
+    proposed_id = tuple(sorted(proposed))
+    existing_crossings = graph.graph.setdefault(
+        '_existing_link_crossings', {})
+    if proposed_id not in existing_crossings:
+        existing_crossings[proposed_id] = any(
+            geometry.links_cross(portals_gno, proposed, link)
+            for link in graph.edges
+            if is_existing_link(graph, link))
+    if existing_crossings[proposed_id]:
+        return True
+
+    # Planned links are dynamic and are therefore checked against the live
+    # graph. Existing links were already handled by the fixed-set cache.
     return any(
         geometry.links_cross(portals_gno, proposed, link)
-        for link in graph.edges)
+        for link in graph.edges
+        if not is_existing_link(graph, link))
 
 
 def _add_planned_edge(graph, origin, destination, order, reversible):
@@ -119,6 +153,7 @@ def add_link(graph, portal1, portal2, reversible=False):
 
     Returns: Nothing
     """
+    consume_search_work(graph)
     #
     # Check that edge doesn't already exist
     #
@@ -242,7 +277,7 @@ class Field:
         # into children
         self.splitter = None
 
-    def get_contents(self, portals_gno):
+    def get_contents(self, portals_gno, cache=None):
         """
         Find portals within this field, and update self.contents
 
@@ -252,9 +287,12 @@ class Field:
 
         Returns: Nothing
         """
-        #
-        # Get coordinates of vertices and area of field
-        #
+        cache_key = tuple(sorted(int(vertex) for vertex in self.vertices))
+        if cache is not None and cache_key in cache:
+            self.contents = list(cache[cache_key])
+            return
+
+        # Get coordinates of vertices and area of field.
         v_gno = portals_gno[self.vertices]
         area = 0.5*(-v_gno[1, 1]*v_gno[2, 0] +
                     v_gno[0, 1]*(-v_gno[1, 0] + v_gno[2, 0]) +
@@ -273,24 +311,19 @@ class Field:
         t_parts = [v_gno[0, 0]*v_gno[1, 1] - v_gno[0, 1]*v_gno[1, 0],
                    v_gno[0, 1] - v_gno[1, 1],
                    v_gno[1, 0] - v_gno[0, 0]]
-        #
-        # Loop over all portals in graph
-        #
-        for i, portal_gno in enumerate(portals_gno):
-            if i in self.vertices:
-                # skip if this portal is one of the vertices
-                continue
-            #
-            # use barycentric coordinates to determine if this portal
-            # is within the field.
-            #
-            sbary = sign*(s_parts[0] + s_parts[1]*portal_gno[0] +
-                          s_parts[2]*portal_gno[1])
-            tbary = sign*(t_parts[0] + t_parts[1]*portal_gno[0] +
-                          t_parts[2]*portal_gno[1])
-            if ((sbary > 0) and (tbary > 0) and
-                    (sbary + tbary < 2.*area*sign)):
-                self.contents.append(i)
+        # Evaluate every Portal in one NumPy operation. This method is called
+        # very frequently during randomized backtracking, so avoiding a
+        # Python loop materially reduces large-plan runtime.
+        sbary = sign*(s_parts[0] + s_parts[1]*portals_gno[:, 0] +
+                      s_parts[2]*portals_gno[:, 1])
+        tbary = sign*(t_parts[0] + t_parts[1]*portals_gno[:, 0] +
+                      t_parts[2]*portals_gno[:, 1])
+        inside = ((sbary > 0) & (tbary > 0) &
+                  (sbary + tbary < 2.*area*sign))
+        inside[self.vertices] = False
+        self.contents = np.flatnonzero(inside).tolist()
+        if cache is not None:
+            cache[cache_key] = tuple(self.contents)
 
     def split(self, splitter=None):
         """
@@ -324,6 +357,39 @@ class Field:
         fld2 = Field([self.vertices[0], self.vertices[2], self.splitter],
                      exterior=False)
         self.children = [fld0, fld1, fld2]
+
+    def choose_visible_splitter(self, graph):
+        """Choose an interior Portal whose three spokes do not cross links.
+
+        Existing-link-heavy inputs are pathological for a blind random
+        splitter: most choices can be discovered invalid only after a large
+        subtree has been built. Filter them before recursion and prefer a
+        Portal which reuses the most existing spokes.
+        """
+        candidates = []
+        for splitter in self.contents:
+            consume_search_work(graph)
+            compatible = True
+            existing_spokes = 0
+            for vertex in self.vertices:
+                if (graph.has_edge(splitter, vertex) or
+                        graph.has_edge(vertex, splitter)):
+                    existing_spokes += 1
+                    continue
+                if link_crosses_graph(graph, splitter, vertex):
+                    compatible = False
+                    break
+            if compatible:
+                candidates.append((existing_spokes, splitter))
+
+        if not candidates:
+            raise DeadendError(
+                "No interior Portal can split this field without crossing "
+                "an existing or planned Link.")
+        best_reuse = max(item[0] for item in candidates)
+        best = [splitter for reuse, splitter in candidates
+                if reuse == best_reuse]
+        return int(np.random.choice(best))
 
     def build_links(self, graph, portals_gno):
         """
@@ -359,9 +425,14 @@ class Field:
         # Find portals within this field, and split into children
         #
         if not self.contents:
-            self.get_contents(portals_gno)
+            self.get_contents(
+                portals_gno,
+                graph.graph.setdefault('_field_contents_cache', {}))
         if self.splitter is None:
-            self.split()
+            if self.contents:
+                self.split(self.choose_visible_splitter(graph))
+            else:
+                self.split()
         #
         # If no children, add reversible edge
         #

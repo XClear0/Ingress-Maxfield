@@ -26,7 +26,10 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import copy
+import itertools
 import numpy as np
+from .field import (DeadendError, Field, SearchLimitError,
+                    add_link)
 from .fielder import Fielder
 from .direction import DirectionError, optimize_link_directions
 from .linkstate import (existing_links, planned_in_degree,
@@ -110,11 +113,21 @@ class Generator:
         #
         fielder = Fielder(
             graph, self.plan.portals_gno,
-            splitter_beam_width=self.plan.splitter_beam_width)
+            splitter_beam_width=self.plan.splitter_beam_width,
+            max_attempts=self.plan.max_field_attempts)
         #
         # Attempt to generate fields to fill the graph
         #
-        if not fielder.make_fields(self.plan.perim_portals):
+        try:
+            success = fielder.make_fields(self.plan.perim_portals)
+        except SearchLimitError:
+            success = False
+            graph.field_search_limited = True
+        graph.field_attempts = fielder.attempts
+        graph.field_search_work = graph.graph.get(
+            '_field_search_budget', {}).get('used', 0)
+        graph.field_failure_counts = dict(fielder.failure_counts)
+        if not success:
             #
             # No valid solution.
             #
@@ -122,6 +135,59 @@ class Generator:
             graph.length = np.inf
             graph.max_keys = np.inf
             return graph
+        return self._finalize_graph(graph, reorder=True)
+
+    def generate_continuation_fallback(self):
+        """Extend retained Intel links with a constrained greedy plan.
+
+        The legacy generator builds stacked field trees and can be unable to
+        represent an already closed, disconnected Intel mesh. This fallback
+        preserves every existing edge and incrementally adds the shortest
+        legal non-crossing links. An edge is accepted only when it closes no
+        more than two fields at that point in the build order.
+        """
+        graph = copy.deepcopy(self.plan.graph)
+        graph.firstgen_fields = []
+        adjacency = {portal: set() for portal in graph.nodes}
+        for portal1, portal2 in graph.edges:
+            adjacency[portal1].add(portal2)
+            adjacency[portal2].add(portal1)
+
+        candidates = sorted(
+            (self.plan.portals_dists[portal1, portal2], portal1, portal2)
+            for portal1, portal2 in itertools.combinations(graph.nodes, 2)
+            if portal2 not in adjacency[portal1])
+        generated_fields = []
+        for _distance, portal1, portal2 in candidates:
+            if portal2 in adjacency[portal1]:
+                continue
+            common_neighbors = sorted(
+                adjacency[portal1] & adjacency[portal2])
+            if len(common_neighbors) > 2:
+                continue
+            previous_links = len(graph.link_order)
+            try:
+                add_link(graph, portal1, portal2, reversible=True)
+            except DeadendError:
+                continue
+            if len(graph.link_order) == previous_links:
+                continue
+            adjacency[portal1].add(portal2)
+            adjacency[portal2].add(portal1)
+            for neighbor in common_neighbors:
+                field = Field(
+                    [portal1, portal2, neighbor], exterior=False)
+                field.get_contents(
+                    self.plan.portals_gno,
+                    graph.graph.setdefault('_field_contents_cache', {}))
+                generated_fields.append(field)
+
+        graph.firstgen_fields = generated_fields
+        graph.continuation_fallback = True
+        return self._finalize_graph(graph, reorder=False)
+
+    def _finalize_graph(self, graph, reorder):
+        """Orient, order, score, and return a completed candidate graph."""
         #
         # Assign fields and link dependencies to all links in graph
         #
@@ -132,7 +198,8 @@ class Generator:
         # Re-arrange links to minimize build time by grouping links with
         # common origins.
         #
-        reorder_links_origin(graph)
+        if reorder:
+            reorder_links_origin(graph)
         #
         # Optimize all reversible link directions. This preserves the
         # undirected field geometry and AP while minimizing the largest
@@ -155,15 +222,14 @@ class Generator:
         # of links around. Do so until there is no further
         # improvement or we timeout.
         #
-        num_tries = 0
-        while (reorder_links_depends(graph, self.plan.portals_dists)
-               and num_tries < _N_REORDER_ATTEMPTS):
-            #
-            # Re-ordering may have altered fields and dependencies, so
-            # reset and re-determine
-            #
-            reset(graph, self.plan.portals_dists)
-            num_tries += 1
+        if reorder:
+            num_tries = 0
+            while (reorder_links_depends(graph, self.plan.portals_dists)
+                   and num_tries < _N_REORDER_ATTEMPTS):
+                # Re-ordering may have altered fields and dependencies, so
+                # reset and re-determine.
+                reset(graph, self.plan.portals_dists)
+                num_tries += 1
         #
         # Determine the maximum number of keys needed for any portal
         #

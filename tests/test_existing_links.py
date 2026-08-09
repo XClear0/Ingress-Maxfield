@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import networkx as nx
 import numpy as np
@@ -89,6 +90,60 @@ class ExistingLinkInputTests(unittest.TestCase):
 
 
 class ExistingLinkPlanningTests(unittest.TestCase):
+    def test_continuation_planner_preserves_links_and_is_executable(self):
+        portals = [
+            portal('A', 0.0, 0.0),
+            portal('B', 0.0, 0.01),
+            portal('C', 0.01, 0.0),
+            portal('Inside', 0.003, 0.003),
+            portal('Outside', 0.012, 0.012),
+        ]
+        retained = [(0, 1), (1, 2), (2, 0)]
+        plan = Plan(portals, existing_links=retained)
+
+        graph = Generator(plan).generate_continuation_fallback()
+        assignments = Router(graph, plan.portals_dists).route_agents()
+
+        self.assertGreater(graph.ap, 0)
+        self.assertTrue(graph.continuation_fallback)
+        self.assertEqual(existing_links(graph), retained)
+        self.assertEqual(len(assignments), graph.num_links)
+        self.assertTrue(all(field.contents is not None
+                            for field in graph.firstgen_fields))
+        assigned_links = {
+            (assignment['location'], assignment['link'])
+            for assignment in assignments}
+        self.assertTrue(set(retained).isdisjoint(assigned_links))
+
+    def test_dense_existing_mesh_selects_continuation_directly(self):
+        portals = [
+            portal('A', 0.0, 0.0),
+            portal('B', 0.0, 0.01),
+            portal('C', 0.01, 0.0),
+            portal('D', 0.0027, 0.0027),
+            portal('E', 0.0008, 0.0040),
+            portal('F', 0.00025, 0.0050),
+            portal('Outside', 0.012, 0.012),
+        ]
+        retained = [
+            (0, 1), (1, 2), (2, 0),
+            (3, 0), (3, 1), (3, 2),
+            (4, 0), (4, 1), (4, 3),
+            (5, 0), (5, 1), (5, 4),
+        ]
+        plan = Plan(portals, existing_links=retained)
+
+        self.assertTrue(plan.prefer_continuation_planner)
+        with patch.object(
+                Generator, 'generate',
+                side_effect=AssertionError('legacy search was used')):
+            plan.optimize(
+                num_field_iterations=4, num_cpus=1,
+                splitter_beam_width=0, max_field_attempts=8)
+
+        self.assertTrue(plan.graph.continuation_fallback)
+        self.assertGreaterEqual(plan.graph.ap, 0)
+
     def test_existing_outbound_capacity_forces_new_link_direction(self):
         graph = nx.DiGraph()
         for item in range(10):

@@ -98,10 +98,10 @@ def _state_score(state, graph):
             state['tie'])
 
 
-def _materialize(vertices, exterior, splits, portals_gno):
+def _materialize(vertices, exterior, splits, portals_gno, contents_cache):
     """Build a Field tree from a splitter mapping."""
     field = Field(vertices, exterior=exterior)
-    field.get_contents(portals_gno)
+    field.get_contents(portals_gno, contents_cache)
     splitter = splits.get(tuple(vertices))
     if splitter is None:
         return field
@@ -109,7 +109,7 @@ def _materialize(vertices, exterior, splits, portals_gno):
     field.split(splitter=splitter)
     field.children = [
         _materialize(child.vertices, child.exterior,
-                     splits, portals_gno)
+                     splits, portals_gno, contents_cache)
         for child in field.children]
     return field
 
@@ -125,8 +125,9 @@ def plan_field_splits(field, graph, portals_gno, beam_width=8,
     """
     if beam_width < 1:
         return []
+    contents_cache = graph.graph.setdefault('_field_contents_cache', {})
     if not field.contents:
-        field.get_contents(portals_gno)
+        field.get_contents(portals_gno, contents_cache)
     if not field.contents:
         return [field]
 
@@ -205,5 +206,5 @@ def plan_field_splits(field, graph, portals_gno, beam_width=8,
     states.sort(key=lambda state: _state_score(state, graph))
     return [
         _materialize(field.vertices, field.exterior,
-                     state['splits'], portals_gno)
+                     state['splits'], portals_gno, contents_cache)
         for state in states]

@@ -116,6 +116,7 @@ class Plan:
         self.verbose = verbose
         self.splitter_beam_width = 8
         self.route_candidate_plans = 1
+        self.max_field_attempts = None
         #
         # Storage for agent link assignments and total build time.
         #
@@ -217,15 +218,33 @@ class Plan:
                             tuple(sorted((anchor, portal1, portal2))))
 
         self.graph.preexisting_fields = []
+        contents_cache = self.graph.graph.setdefault(
+            '_field_contents_cache', {})
         for vertices in sorted(existing_field_vertices):
             field = Field(vertices, exterior=True)
-            field.get_contents(self.portals_gno)
+            field.get_contents(self.portals_gno, contents_cache)
             self.graph.preexisting_fields.append(field)
             for portal in field.contents:
                 self.graph.nodes[portal]['under_existing_field'] = True
 
+        # A dense, already-closed mesh is a poor fit for the legacy stacked
+        # field tree: its recursive splitter repeatedly proposes spokes which
+        # the retained links make impossible. Detect that topology so optimize
+        # can use the constrained continuation planner directly.
+        self.prefer_continuation_planner = False
+        if len(self.graph.preexisting_fields) >= 8:
+            for component in nx.connected_components(existing_graph):
+                if len(component) < 4:
+                    continue
+                component_edges = existing_graph.subgraph(
+                    component).number_of_edges()
+                if component_edges >= 2 * len(component) - 3:
+                    self.prefer_continuation_planner = True
+                    break
+
     def optimize(self, num_field_iterations=100, num_cpus=1,
-                 splitter_beam_width=8, route_candidate_plans=3):
+                 splitter_beam_width=8, route_candidate_plans=3,
+                 max_field_attempts=None):
         """
         Generate many fielding plans, retain those that maximize AP and
         minimize the maximum number of required keys, then use single-agent
@@ -248,6 +267,8 @@ class Plan:
           route_candidate_plans :: integer
             Number of equal-AP, equal-key field plans retained for actual
             multi-agent route evaluation. Single-agent plans retain one.
+          max_field_attempts :: integer or None
+            Candidate-wide randomized retry limit. None is unbounded.
 
         Returns: Nothing
         """
@@ -258,10 +279,42 @@ class Plan:
             raise ValueError("splitter_beam_width cannot be negative")
         if route_candidate_plans < 1:
             raise ValueError("route_candidate_plans must be at least 1")
+        if max_field_attempts is not None and max_field_attempts < 1:
+            raise ValueError("max_field_attempts must be at least 1")
         self.splitter_beam_width = splitter_beam_width
         self.route_candidate_plans = route_candidate_plans
+        self.max_field_attempts = max_field_attempts
         generator = Generator(self)
-        if num_cpus == 1:
+        continuation_result = None
+        if self.prefer_continuation_planner:
+            if self.verbose:
+                print("Dense existing-Link mesh detected; using the "
+                      "constrained continuation planner.")
+                start_time = time.time()
+            continuation_result = \
+                generator.generate_continuation_fallback()
+            if continuation_result.ap >= 0:
+                # A serialized replay is cheap and proves the generated order
+                # satisfies dependencies, the two-fields-per-link invariant,
+                # and the current link-under-field rule before selection.
+                try:
+                    Router(
+                        continuation_result, self.portals_dists,
+                        num_agents=1).route_agents()
+                except ValueError as error:
+                    continuation_result.ap = -1
+                    continuation_result.length = np.inf
+                    continuation_result.max_keys = np.inf
+                    continuation_result.validation_error = str(error)
+            if self.verbose:
+                print("Continuation planning runtime: {0:.1f} seconds.".
+                      format(time.time()-start_time))
+                print()
+
+        if (continuation_result is not None and
+                continuation_result.ap >= 0):
+            results = [continuation_result]
+        elif num_cpus == 1:
             #
             # No multiprocessing
             #
@@ -295,7 +348,10 @@ class Plan:
                     start_time = time.time()
                 chunksize = max(
                     1, num_field_iterations // (num_cpus * 4))
-                generated = pool.imap(
+                # Return candidates as soon as any worker completes. Ordered
+                # imap can look frozen behind one pathological early task
+                # even while later candidates have already finished.
+                generated = pool.imap_unordered(
                     generator.generate,
                     range(num_field_iterations), chunksize=chunksize)
                 results = []
@@ -312,14 +368,56 @@ class Plan:
                     print("Field generation runtime: {0:.1f} seconds.".
                           format(time.time()-start_time))
                     print()
+
+        # Retain a general, deterministic baseline whenever existing links
+        # are present. For sparse inputs it competes with randomized stacked
+        # field candidates; for incompatible closed meshes it guarantees that
+        # bounded legacy search can still return a real, executable plan.
+        if self.existing_links and continuation_result is None:
+            if self.verbose:
+                print("Generating constrained existing-Link continuation "
+                      "candidate.")
+                start_time = time.time()
+            continuation_result = generator.generate_continuation_fallback()
+            if continuation_result.ap >= 0:
+                try:
+                    Router(
+                        continuation_result, self.portals_dists,
+                        num_agents=1).route_agents()
+                except ValueError as error:
+                    continuation_result.ap = -1
+                    continuation_result.length = np.inf
+                    continuation_result.max_keys = np.inf
+                    continuation_result.validation_error = str(error)
+            results.append(continuation_result)
+            if self.verbose:
+                print("Continuation planning runtime: {0:.1f} seconds.".
+                      format(time.time()-start_time))
+                print()
         #
         # Retain a bounded, diverse shortlist with the best AP and key
         # pressure. Multi-agent plans are selected later using actual routed
         # completion time; single-agent distance remains the cheap prefilter.
+        limited_candidates = sum(
+            bool(getattr(result, 'field_search_limited', False))
+            for result in results)
+        if self.verbose and limited_candidates:
+            print("  field candidates stopped at retry budget: {0}/{1}".
+                  format(limited_candidates, len(results)))
+            print()
+
         candidate_limit = (route_candidate_plans
                            if self.num_agents > 1 else 1)
-        self.route_candidates = _select_route_candidates(
-            results, candidate_limit)
+        try:
+            self.route_candidates = _select_route_candidates(
+                results, candidate_limit)
+        except ValueError as error:
+            if limited_candidates:
+                raise ValueError(
+                    "No valid field plan completed within the per-candidate "
+                    "retry budget. Increase --max_field_attempts or reduce "
+                    "the Portal/existing-Link set.") from error
+            raise
         self.graph = self.route_candidates[0]
         print("==============================")
         print("Maxfield Plan Results:")
