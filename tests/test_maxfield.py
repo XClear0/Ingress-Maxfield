@@ -13,6 +13,7 @@ def settings():
         'splitter_beam_width': 0,
         'route_candidate_plans': 1,
         'max_field_attempts': 464,
+        'topology_search_runtime': 1650,
         'memory_bytes': 4 * 1024 ** 3,
     }
 
@@ -35,6 +36,8 @@ class SearchConfigurationDisplayTests(unittest.TestCase):
         self.assertIn('are bypassed for this plan', output)
         self.assertNotIn('Auto-tuned search', output)
         self.assertNotIn('64 iterations', output)
+        self.assertIn('1650 seconds', output)
+        self.assertIn('deadline-driven', output)
 
     def test_dense_mesh_reports_bypass_for_explicit_values_too(self):
         output = self.capture(

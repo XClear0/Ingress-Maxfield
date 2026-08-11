@@ -15,6 +15,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertIsNone(args.splitter_beam_width)
         self.assertIsNone(args.route_candidate_plans)
         self.assertIsNone(args.max_field_attempts)
+        self.assertIsNone(args.topology_search_runtime)
         self.assertIsNone(args.skip_step_plots)
         self.assertEqual(args.map_provider, 'auto')
 

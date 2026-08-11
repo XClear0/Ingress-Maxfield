@@ -43,6 +43,9 @@ def _report_search_configuration(plan, settings, interior_count,
         print("Legacy field-search parameters --num_field_iterations, "
               "--num_cpus, --splitter_beam_width, and "
               "--max_field_attempts are bypassed for this plan.")
+        print("Adaptive multi-seed AP topology budget: {0} seconds "
+              "(deadline-driven).".
+              format(settings['topology_search_runtime']))
         print()
         return
     if not auto_search:
@@ -243,13 +246,13 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
              res_colors=False, google_api_key=None,
              google_api_secret=None, output_csv=False, verbose=False,
              splitter_beam_width=None, route_candidate_plans=None,
-             max_field_attempts=None, map_provider='auto',
+             max_field_attempts=None, topology_search_runtime=None,
+             map_provider='auto',
              amap_api_key=None):
     """
-    Given a portal list file, determine the optimal linking and
-    fielding strategy to maximize AP, minimize the maximum number of
-    generated Fields/AP, and minimize actual operation completion time among
-    equal-AP plans.
+    Given a portal list file, determine a linking and fielding strategy that
+    maximizes generated Fields/AP and minimizes actual operation completion
+    time among equal-AP plans.
 
     Inputs:
       filename :: string
@@ -273,6 +276,10 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
       max_field_attempts :: integer
         Maximum recursive retries within each independently generated field
         candidate. None selects an input-size-aware bound.
+      topology_search_runtime :: integer
+        Wall-clock seconds for adaptive existing-Link AP topology search.
+        None selects an input-scaled default below thirty minutes. Zero keeps
+        only greedy positive flips.
       max_route_solutions :: integer
         Approximate total solution budget divided among retained field plans.
       max_route_runtime :: integer
@@ -323,9 +330,12 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     plan = Plan(
         portals, num_agents=num_agents, verbose=verbose,
         existing_links=existing_links)
-    auto_search = any(value is None for value in (
-        num_field_iterations, num_cpus, splitter_beam_width,
-        route_candidate_plans, max_field_attempts))
+    if plan.prefer_continuation_planner:
+        auto_search = topology_search_runtime is None
+    else:
+        auto_search = any(value is None for value in (
+            num_field_iterations, num_cpus, splitter_beam_width,
+            route_candidate_plans, max_field_attempts))
     interior_count = len(portals)-len(plan.perim_portals)
     settings = tuning.resolve_runtime_defaults(
         portal_count=len(portals), interior_count=interior_count,
@@ -334,12 +344,15 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         num_cpus=num_cpus,
         splitter_beam_width=splitter_beam_width,
         route_candidate_plans=route_candidate_plans,
-        max_field_attempts=max_field_attempts)
+        max_field_attempts=max_field_attempts,
+        topology_search_runtime=topology_search_runtime,
+        existing_link_count=len(existing_links))
     num_field_iterations = settings['num_field_iterations']
     num_cpus = settings['num_cpus']
     splitter_beam_width = settings['splitter_beam_width']
     route_candidate_plans = settings['route_candidate_plans']
     max_field_attempts = settings['max_field_attempts']
+    topology_search_runtime = settings['topology_search_runtime']
     _report_search_configuration(
         plan, settings, interior_count, auto_search)
     #
@@ -349,7 +362,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
                   num_cpus=num_cpus,
                   splitter_beam_width=splitter_beam_width,
                   route_candidate_plans=route_candidate_plans,
-                  max_field_attempts=max_field_attempts)
+                  max_field_attempts=max_field_attempts,
+                  topology_search_runtime=topology_search_runtime)
     #
     # Determine agent link assignments
     #

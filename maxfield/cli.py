@@ -12,7 +12,8 @@ class _AutoDefaultFormatter(argparse.ArgumentDefaultsHelpFormatter):
 
     _AUTO_DESTINATIONS = {
         'num_field_iterations', 'num_cpus', 'splitter_beam_width',
-        'route_candidate_plans', 'max_field_attempts', 'skip_step_plots',
+        'route_candidate_plans', 'max_field_attempts',
+        'topology_search_runtime', 'skip_step_plots',
     }
 
     def _get_help_string(self, action):
@@ -65,6 +66,11 @@ def build_parser():
         '--max_field_attempts', type=int, default=None,
         help=('Maximum recursive retry attempts within each field-plan '
               'candidate. By default this is bounded from input size.'))
+    parser.add_argument(
+        '--topology_search_runtime', type=int, default=None,
+        help=('Wall-clock seconds for adaptive multi-seed AP topology '
+              'search. The automatic input-scaled budget remains below '
+              '30 minutes; 0 keeps only greedy positive flips.'))
     parser.add_argument(
         '--max_route_solutions', type=int, default=1000,
         help=('Approximate total route-solution budget divided among '

@@ -177,6 +177,7 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | `--splitter_beam_width` | auto | Wide beam for small inputs, narrower beam for medium inputs, and randomized splitting for very large interiors. |
 | `--route_candidate_plans` | auto | `1` for one agent; bounded by input size for multi-agent route comparison. |
 | `--max_field_attempts` | auto | Per-candidate retry budget. It prevents one impossible field tree from keeping a worker busy indefinitely. |
+| `--topology_search_runtime` | auto | Seconds for dense existing-Link AP topology search. Auto scales from `2` to `1650` seconds; `0` keeps only greedy positive flips. |
 | `--max_route_solutions` | `1000` | Approximate total route-solution budget. |
 | `--max_route_runtime` | `60` | Approximate total routing runtime budget in seconds. |
 | `-o`, `--outdir` | `.` | Output directory. |
@@ -201,6 +202,14 @@ When search options are omitted, Maxfield recalculates them for every input:
 - Each candidate also has an input-sized retry/work budget. Completed
   multiprocessing results are consumed out of order, so one slow early task no
   longer hides progress made by other workers.
+- Dense existing-Link plans use a wall-clock topology budget selected from
+  Portal count: 2 seconds for very small inputs, then progressively up to 1650
+  seconds for inputs above 110 Portals. The largest tier reserves 150 seconds
+  of the 30-minute target for routing and output.
+- During that budget the continuation planner measures actual search speed,
+  adjusts the next wave size, explores multiple deterministic seeds, and
+  revisits the strongest archived frontiers. A faster CPU therefore evaluates
+  more neighborhoods without changing the deadline.
 - Verbose runs report field-generation progress in roughly 10% increments.
 - After routing, the actual schedule is used to estimate animation frame count
   and GIF working memory. Static maps are still produced when an unsafe GIF is
@@ -276,9 +285,11 @@ are treated as current Intel state:
 When those links already form a dense closed mesh, Maxfield detects that the
 legacy stacked-field tree is no longer a suitable representation. It then uses
 an AP-first constrained continuation planner: retain the Intel graph, build a
-maximum planar completion, then replace planned diagonals only when a legal
-positive edge flip creates more triangle Fields. Every accepted topology must
-still admit an order in which one Link completes at most two Fields. After
+maximum planar completion, climb to a greedy local maximum, and then use
+deadline-driven multi-seed basin hopping that may cross neutral or negative
+intermediate flips to reach a topology with more triangle Fields. The best
+frontiers are archived and reused between adaptive search waves. Every accepted
+topology must still admit an order in which one Link completes at most two Fields. After
 exact direction optimization, a feasibility-lookahead scheduler groups actions
 at the same Portal and otherwise chooses the nearest legal origin. The complete
 schedule is replayed against dependencies and the 2,000 m link-under-field
@@ -385,7 +396,7 @@ documentation for API setup and quotas.
 | Portals are displaced by several hundred meters in one direction | Intel URLs are expected to contain original WGS-84 portal coordinates. Do not pre-convert the input to GCJ-02; doing so would apply the China offset twice. |
 | Portals are compressed toward the image center | Rebuild the Docker image so it contains the current AMap 512-pixel projection fix: `docker build -t maxfield .`. Merely mounting the repository does not replace the package installed in an old image. |
 | A portal differs slightly from an AMap POI label | The portal coordinate comes from the Intel URL, while the label is AMap's separate POI data. Compare against the exact portal location rather than a nearby label or building centroid. |
-| Field generation runs for a long time | Rebuild the image to include bounded candidate search and dense-mesh continuation. Use `--verbose` to see progress; lower `--max_field_attempts` for a faster bounded search or raise it only when intentionally trading time for more randomized exploration. |
+| Field generation runs for a long time | Rebuild the image to include bounded candidate search and deadline-driven dense-mesh continuation. Use `--verbose` to see the selected budget and progress. For dense existing-Link plans, lower `--topology_search_runtime` (or use `0` for greedy-only search); for other plans, lower `--max_field_attempts`. |
 
 ## How plan selection works
 
@@ -411,10 +422,11 @@ documentation for API setup and quotas.
 8. The final schedule is replayed to validate dependencies, fields, and the
    implemented link-under-field rule.
 
-This search is bounded rather than exhaustive. Increasing
-`--num_field_iterations`, `--max_field_attempts`, `--splitter_beam_width`, route
-budgets, or the number of route candidates can improve results at the cost of
-runtime.
+This search is bounded rather than exhaustive and does not claim global
+optimality. Increasing `--topology_search_runtime` for dense continuation, or
+increasing `--num_field_iterations`, `--max_field_attempts`,
+`--splitter_beam_width`, route budgets, or the number of route candidates for
+other plans can improve results at the cost of runtime.
 
 ## Output files
 

@@ -4,6 +4,7 @@
 
 import math
 import random
+import time
 
 from . import geometry
 from .linkstate import (existing_links, is_existing_link,
@@ -224,7 +225,9 @@ def improve_topology(num_portals, retained_edges, planned_edges,
 
 def explore_topologies(num_portals, retained_edges, planned_edges,
                        portals_gno, portals_dists, initial_triangles=None,
-                       restarts=None, steps=None, candidate_limit=24):
+                       restarts=None, steps=None, candidate_limit=24,
+                       seed_offset=0, deadline=None,
+                       minimum_score=None):
     """Return high-Field triangulations reached through basin hopping.
 
     Greedy positive flips stop at the first local maximum. This deterministic
@@ -247,7 +250,7 @@ def explore_topologies(num_portals, retained_edges, planned_edges,
 
     # Avoid Python's randomized hash so identical input always explores the
     # same topology sequence on every platform and worker process.
-    seed = num_portals * 1000003
+    seed = num_portals * 1000003 + int(seed_offset)
     for portal1, portal2 in sorted(starting_edges):
         seed = (seed * 1000003 + portal1 * 1009 + portal2) & 0xffffffff
     rng = random.Random(seed)
@@ -258,12 +261,16 @@ def explore_topologies(num_portals, retained_edges, planned_edges,
     best_score = starting_score
 
     def remember(edges, score, restart, step):
-        if score <= starting_score:
+        threshold = (starting_score + 1 if minimum_score is None
+                     else int(minimum_score))
+        if score < threshold:
             return
         if records_per_score.get(score, 0) >= 2:
             return
         identity = frozenset(edges)
         if identity in records:
+            return
+        if deadline is not None and time.monotonic() >= deadline:
             return
         if schedule_topology(
                 num_portals, retained_edges,
@@ -277,10 +284,13 @@ def explore_topologies(num_portals, retained_edges, planned_edges,
             'final_triangles': score,
             'restart': restart,
             'step': step,
+            'seed_offset': int(seed_offset),
         }
         records_per_score[score] = records_per_score.get(score, 0) + 1
 
     for restart in range(restarts):
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         # Early restarts explore independent exits from the greedy local
         # maximum. Later ones intensify around the strongest basin found.
         edges = set(starting_edges if restart < (restarts + 1) // 2
@@ -289,6 +299,8 @@ def explore_topologies(num_portals, retained_edges, planned_edges,
         visited = {frozenset(edges)}
 
         for step in range(steps):
+            if deadline is not None and time.monotonic() >= deadline:
+                break
             candidates = _flip_candidates(
                 num_portals, retained_edges, edges,
                 portals_gno, portals_dists)

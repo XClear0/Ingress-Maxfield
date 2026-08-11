@@ -240,7 +240,8 @@ class Plan:
 
     def optimize(self, num_field_iterations=100, num_cpus=1,
                  splitter_beam_width=8, route_candidate_plans=3,
-                 max_field_attempts=None):
+                 max_field_attempts=None,
+                 topology_search_runtime=None):
         """
         Generate many fielding plans, retain those that maximize Fields/AP,
         then use single-agent walking distance to build a bounded shortlist.
@@ -265,6 +266,10 @@ class Plan:
             multi-agent route evaluation. Single-agent plans retain one.
           max_field_attempts :: integer or None
             Candidate-wide randomized retry limit. None is unbounded.
+          topology_search_runtime :: integer or None
+            Wall-clock seconds for adaptive existing-Link topology search.
+            None selects an input-scaled default below thirty minutes. Zero
+            disables basin hopping while retaining greedy positive flips.
 
         Returns: Nothing
         """
@@ -277,6 +282,9 @@ class Plan:
             raise ValueError("route_candidate_plans must be at least 1")
         if max_field_attempts is not None and max_field_attempts < 1:
             raise ValueError("max_field_attempts must be at least 1")
+        if (topology_search_runtime is not None and
+                topology_search_runtime < 0):
+            raise ValueError("topology_search_runtime cannot be negative")
         self.splitter_beam_width = splitter_beam_width
         self.route_candidate_plans = route_candidate_plans
         self.max_field_attempts = max_field_attempts
@@ -287,7 +295,8 @@ class Plan:
                 print("Starting constrained continuation planning.")
                 start_time = time.time()
             continuation_result = \
-                generator.generate_continuation_fallback()
+                generator.generate_continuation_fallback(
+                    topology_search_runtime=topology_search_runtime)
             if continuation_result.ap >= 0:
                 # A serialized replay is cheap and proves the generated order
                 # satisfies dependencies, the two-fields-per-link invariant,
@@ -373,7 +382,8 @@ class Plan:
                 print("Generating constrained existing-Link continuation "
                       "candidate.")
                 start_time = time.time()
-            continuation_result = generator.generate_continuation_fallback()
+            continuation_result = generator.generate_continuation_fallback(
+                topology_search_runtime=topology_search_runtime)
             if continuation_result.ap >= 0:
                 try:
                     Router(

@@ -1,11 +1,12 @@
+import time
 import unittest
 
 import networkx as nx
 import numpy as np
 
 from maxfield.continuation import (_flip_candidates, continuous_order,
-                                   improve_topology, schedule_topology,
-                                   triangle_set)
+                                   explore_topologies, improve_topology,
+                                   schedule_topology, triangle_set)
 
 
 class ContinuationTopologyTests(unittest.TestCase):
@@ -59,6 +60,15 @@ class ContinuationTopologyTests(unittest.TestCase):
             len(triangle_set(6, trial)) -
             len(triangle_set(6, self.planned)),
             delta)
+
+    def test_expired_deadline_stops_randomized_search(self):
+        candidates = explore_topologies(
+            6, self.retained, self.planned,
+            self.coords, self.distances,
+            restarts=100, steps=1000,
+            deadline=time.monotonic()-1)
+
+        self.assertEqual(candidates, [])
 
 
 class ContinuationRouteTests(unittest.TestCase):

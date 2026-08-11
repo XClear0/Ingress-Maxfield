@@ -9,6 +9,7 @@ _MIB = 1024 ** 2
 _GIB = 1024 ** 3
 _MAX_AUTO_WORKERS = 16
 _GIF_FRAME_WORKING_SET = 24 * _MIB
+_MAX_AUTO_TOPOLOGY_RUNTIME = 1650
 
 
 def available_cpu_count():
@@ -144,11 +145,40 @@ def _auto_field_attempt_limit(portal_count, interior_count):
     return max(128, portal_count * attempts_per_portal)
 
 
+def auto_topology_search_runtime(portal_count, existing_link_count=0):
+    """Return an input-scaled AP topology budget below thirty minutes.
+
+    Dense continuation search is single-process but deadline-driven, so a
+    faster machine automatically evaluates more seeds and neighborhoods
+    within the same wall-clock budget. The largest tier leaves 150 seconds
+    for routing, result serialization, and static plots.
+    """
+    if portal_count < 3:
+        raise ValueError("at least three portals are required")
+    if existing_link_count < 0:
+        raise ValueError("existing_link_count cannot be negative")
+    if portal_count <= 12:
+        return 2
+    if portal_count <= 24:
+        return 10
+    if portal_count <= 40:
+        return 45
+    if portal_count <= 60:
+        return 180
+    if portal_count <= 90:
+        return 600
+    if portal_count <= 110:
+        return 1200
+    return _MAX_AUTO_TOPOLOGY_RUNTIME
+
+
 def resolve_runtime_defaults(portal_count, interior_count, num_agents,
                              num_field_iterations=None, num_cpus=None,
                              splitter_beam_width=None,
                              route_candidate_plans=None,
                              max_field_attempts=None,
+                             topology_search_runtime=None,
+                             existing_link_count=0,
                              cpu_count=None, memory_bytes=None):
     """Resolve optional search settings from input size and resources.
 
@@ -218,12 +248,21 @@ def resolve_runtime_defaults(portal_count, interior_count, num_agents,
     if field_attempts < 1:
         raise ValueError("max_field_attempts must be at least 1")
 
+    if topology_search_runtime is None:
+        topology_runtime = auto_topology_search_runtime(
+            portal_count, existing_link_count)
+    else:
+        topology_runtime = int(topology_search_runtime)
+    if topology_runtime < 0:
+        raise ValueError("topology_search_runtime cannot be negative")
+
     return {
         'num_field_iterations': iterations,
         'num_cpus': workers,
         'splitter_beam_width': beam_width,
         'route_candidate_plans': route_candidates,
         'max_field_attempts': field_attempts,
+        'topology_search_runtime': topology_runtime,
         'detected_cpus': detected_cpus,
         'memory_bytes': detected_memory,
     }

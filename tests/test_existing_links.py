@@ -101,7 +101,8 @@ class ExistingLinkPlanningTests(unittest.TestCase):
         retained = [(0, 1), (1, 2), (2, 0)]
         plan = Plan(portals, existing_links=retained)
 
-        graph = Generator(plan).generate_continuation_fallback()
+        graph = Generator(plan).generate_continuation_fallback(
+            topology_search_runtime=0)
         assignments = Router(graph, plan.portals_dists).route_agents()
 
         self.assertGreater(graph.ap, 0)
@@ -139,7 +140,8 @@ class ExistingLinkPlanningTests(unittest.TestCase):
                 side_effect=AssertionError('legacy search was used')):
             plan.optimize(
                 num_field_iterations=4, num_cpus=1,
-                splitter_beam_width=0, max_field_attempts=8)
+                splitter_beam_width=0, max_field_attempts=8,
+                topology_search_runtime=0)
 
         self.assertTrue(plan.graph.continuation_fallback)
         self.assertGreaterEqual(plan.graph.ap, 0)

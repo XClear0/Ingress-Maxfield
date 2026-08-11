@@ -27,7 +27,9 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 
 import copy
 import itertools
+import time
 import numpy as np
+from . import tuning
 from .field import (DeadendError, Field, SearchLimitError,
                     add_link, can_originate_link)
 from .fielder import Fielder
@@ -140,7 +142,7 @@ class Generator:
             return graph
         return self._finalize_graph(graph, reorder=True)
 
-    def generate_continuation_fallback(self):
+    def generate_continuation_fallback(self, topology_search_runtime=None):
         """Extend retained Intel links with an AP-first executable plan.
 
         The legacy generator builds stacked field trees and can be unable to
@@ -151,6 +153,22 @@ class Generator:
         order which completes no more than two Fields per Link, direction
         optimized, route reordered, and replay validated.
         """
+        search_started = time.monotonic()
+        if topology_search_runtime is None:
+            topology_search_runtime = tuning.auto_topology_search_runtime(
+                len(self.plan.graph.nodes), len(self.plan.existing_links))
+        topology_search_runtime = max(0, int(topology_search_runtime))
+        hard_deadline = search_started + topology_search_runtime
+        validation_reserve = (
+            min(
+                30.0,
+                max(
+                    topology_search_runtime * 0.05,
+                    min(5.0, topology_search_runtime * 0.25)))
+            if topology_search_runtime else 0.0)
+        search_deadline = max(
+            search_started, hard_deadline - validation_reserve)
+
         topology_graph = copy.deepcopy(self.plan.graph)
         topology_graph.firstgen_fields = []
         neighbors = {portal: set() for portal in topology_graph.nodes}
@@ -186,21 +204,111 @@ class Generator:
             len(topology_graph.nodes), retained_edges, base_planned,
             self.plan.portals_gno, self.plan.portals_dists)
 
-        attempts = explore_topologies(
-            len(topology_graph.nodes), retained_edges, improved_planned,
-            self.plan.portals_gno, self.plan.portals_dists,
-            initial_triangles=topology['initial_triangles'])
-        if attempts:
-            # Intensify from the strongest basin found in the first pass.
-            # A separate deterministic seed is derived from that topology,
-            # making this more reliable than one very long annealing walk.
-            strongest_edges, _ = attempts[0]
-            attempts = explore_topologies(
+        attempts = []
+        archive = {}
+        best_score = topology['final_triangles']
+        wave = 0
+        measured_steps_per_second = None
+        last_report = search_started
+
+        while (topology_search_runtime and
+               time.monotonic() < search_deadline):
+            ranked_archive = sorted(
+                archive.values(),
+                key=lambda item: (
+                    -item[1]['final_triangles'],
+                    tuple(sorted(item[0]))))
+            if wave == 0 or not ranked_archive:
+                starting_edges = improved_planned
+            else:
+                frontier = ranked_archive[:12]
+                starting_edges = frontier[(wave - 1) % len(frontier)][0]
+
+            if wave == 0:
+                restarts = None
+                steps = None
+                seed_offset = 0
+            elif wave == 1:
+                # Preserve the strong deterministic intensification pass
+                # which establishes a useful incumbent before diversification.
+                restarts = 8
+                steps = 400
+                seed_offset = 0
+            else:
+                restarts = 2
+                remaining = max(0.1, search_deadline-time.monotonic())
+                target_wave_seconds = min(30.0, remaining)
+                if measured_steps_per_second is None:
+                    steps = min(
+                        800, max(90, len(topology_graph.nodes) * 4))
+                else:
+                    steps = min(1200, max(
+                        90, int(
+                            measured_steps_per_second *
+                            target_wave_seconds / restarts)))
+                seed_offset = (wave - 1) * 104729
+
+            wave_started = time.monotonic()
+            found = explore_topologies(
                 len(topology_graph.nodes), retained_edges,
-                strongest_edges, self.plan.portals_gno,
+                starting_edges, self.plan.portals_gno,
                 self.plan.portals_dists,
                 initial_triangles=topology['initial_triangles'],
-                restarts=8, steps=400) + attempts
+                restarts=restarts, steps=steps,
+                candidate_limit=32, seed_offset=seed_offset,
+                deadline=search_deadline,
+                minimum_score=max(
+                    topology['final_triangles'] + 1,
+                    best_score - 3))
+            wave_elapsed = max(0.001, time.monotonic()-wave_started)
+            used_restarts = (restarts if restarts is not None else
+                             min(7, max(
+                                 3, len(topology_graph.nodes) // 24 + 2)))
+            used_steps = (steps if steps is not None else
+                          min(360, max(
+                              90, len(topology_graph.nodes) * 3)))
+            observed_rate = used_restarts * used_steps / wave_elapsed
+            if measured_steps_per_second is None:
+                measured_steps_per_second = observed_rate
+            else:
+                measured_steps_per_second = (
+                    0.65 * measured_steps_per_second +
+                    0.35 * observed_rate)
+
+            previous_best = best_score
+            for planned_edges, diagnostics in found:
+                identity = frozenset(planned_edges)
+                archive.setdefault(
+                    identity, (set(planned_edges), diagnostics))
+                best_score = max(
+                    best_score, diagnostics['final_triangles'])
+            if len(archive) > 96:
+                keep = sorted(
+                    archive.items(),
+                    key=lambda item: (
+                        -item[1][1]['final_triangles'],
+                        tuple(sorted(item[0]))))[:96]
+                archive = dict(keep)
+
+            now = time.monotonic()
+            if self.plan.verbose and best_score > previous_best:
+                print("  topology search: +{0} Fields after {1:.1f}s "
+                      "({2} search wave(s))".
+                      format(
+                          best_score-topology['initial_triangles'],
+                          now-search_started, wave+1))
+                last_report = now
+            elif self.plan.verbose and now-last_report >= 60:
+                print("  topology search: best +{0} Fields, {1:.0f}s "
+                      "of {2}s used ({3} wave(s))".
+                      format(
+                          best_score-topology['initial_triangles'],
+                          now-search_started, topology_search_runtime,
+                          wave+1))
+                last_report = now
+            wave += 1
+
+        attempts.extend(archive.values())
         attempts.append((improved_planned, topology))
         attempts.append((base_planned, {
             'method': 'shortest_planar_completion',
@@ -214,7 +322,15 @@ class Generator:
         # Deduplicate candidates, then try them strictly by Field/AP score so
         # no route or key statistic can displace a higher-Field topology.
         unique_attempts = {}
+        search_elapsed = time.monotonic() - search_started
         for planned_edges, diagnostics in attempts:
+            diagnostics = dict(diagnostics)
+            diagnostics.update({
+                'search_budget_seconds': topology_search_runtime,
+                'search_elapsed_seconds': round(search_elapsed, 3),
+                'search_waves': wave,
+                'search_candidates': len(archive),
+            })
             identity = frozenset(planned_edges)
             unique_attempts.setdefault(identity, diagnostics)
         attempts = sorted(
@@ -224,7 +340,31 @@ class Generator:
                 -item[1]['final_triangles'],
                 tuple(sorted(item[0]))))
 
+        attempted = set()
         for planned_edges, diagnostics in attempts:
+            if (topology_search_runtime and
+                    time.monotonic() >= hard_deadline):
+                break
+            attempted.add(frozenset(planned_edges))
+            graph = self._build_continuation_candidate(
+                retained_edges, planned_edges, diagnostics)
+            if graph is not None:
+                return graph
+
+        # Always retain a deterministic executable fallback, even when the
+        # AP search consumed its full budget while higher candidates failed
+        # direction or field-order validation.
+        for planned_edges, diagnostics in (
+                (improved_planned, topology),
+                (base_planned, {
+                    'method': 'shortest_planar_completion',
+                    'flips': [],
+                    'triangle_gain': 0,
+                    'initial_triangles': topology['initial_triangles'],
+                    'final_triangles': topology['initial_triangles'],
+                })):
+            if frozenset(planned_edges) in attempted:
+                continue
             graph = self._build_continuation_candidate(
                 retained_edges, planned_edges, diagnostics)
             if graph is not None:
