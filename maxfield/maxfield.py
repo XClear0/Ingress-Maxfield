@@ -248,7 +248,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     """
     Given a portal list file, determine the optimal linking and
     fielding strategy to maximize AP, minimize the maximum number of
-    keys needed, and minimize actual operation completion time.
+    generated Fields/AP, and minimize actual operation completion time among
+    equal-AP plans.
 
     Inputs:
       filename :: string
@@ -267,7 +268,7 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         None selects an input-aware default. Set to 0 to use only randomized
         splitter selection.
       route_candidate_plans :: integer
-        Number of equal-AP, equal-key plans evaluated using actual
+        Number of equal-AP plans evaluated using actual
         multi-agent completion time. None selects an input-aware default.
       max_field_attempts :: integer
         Maximum recursive retries within each independently generated field

@@ -29,8 +29,11 @@ import copy
 import itertools
 import numpy as np
 from .field import (DeadendError, Field, SearchLimitError,
-                    add_link)
+                    add_link, can_originate_link)
 from .fielder import Fielder
+from .continuation import (continuous_order, edge_sets,
+                           explore_topologies, improve_topology,
+                           schedule_topology)
 from .direction import DirectionError, optimize_link_directions
 from .linkstate import (existing_links, planned_in_degree,
                         planned_links)
@@ -138,42 +141,125 @@ class Generator:
         return self._finalize_graph(graph, reorder=True)
 
     def generate_continuation_fallback(self):
-        """Extend retained Intel links with a constrained greedy plan.
+        """Extend retained Intel links with an AP-first executable plan.
 
         The legacy generator builds stacked field trees and can be unable to
-        represent an already closed, disconnected Intel mesh. This fallback
-        preserves every existing edge and incrementally adds the shortest
-        legal non-crossing links. An edge is accepted only when it closes no
-        more than two fields at that point in the build order.
+        represent an already closed, disconnected Intel mesh. Start with a
+        shortest-link planar completion, then use positive diagonal flips to
+        increase the number of triangle Fields without changing the retained
+        Intel state or total Link count. Every candidate is rebuilt in an
+        order which completes no more than two Fields per Link, direction
+        optimized, route reordered, and replay validated.
         """
-        graph = copy.deepcopy(self.plan.graph)
-        graph.firstgen_fields = []
-        adjacency = {portal: set() for portal in graph.nodes}
-        for portal1, portal2 in graph.edges:
-            adjacency[portal1].add(portal2)
-            adjacency[portal2].add(portal1)
+        topology_graph = copy.deepcopy(self.plan.graph)
+        topology_graph.firstgen_fields = []
+        neighbors = {portal: set() for portal in topology_graph.nodes}
+        for portal1, portal2 in topology_graph.edges:
+            neighbors[portal1].add(portal2)
+            neighbors[portal2].add(portal1)
 
         candidates = sorted(
             (self.plan.portals_dists[portal1, portal2], portal1, portal2)
-            for portal1, portal2 in itertools.combinations(graph.nodes, 2)
-            if portal2 not in adjacency[portal1])
-        generated_fields = []
+            for portal1, portal2 in itertools.combinations(
+                topology_graph.nodes, 2)
+            if portal2 not in neighbors[portal1])
         for _distance, portal1, portal2 in candidates:
-            if portal2 in adjacency[portal1]:
+            if portal2 in neighbors[portal1]:
                 continue
             common_neighbors = sorted(
-                adjacency[portal1] & adjacency[portal2])
+                neighbors[portal1] & neighbors[portal2])
             if len(common_neighbors) > 2:
                 continue
-            previous_links = len(graph.link_order)
+            previous_links = len(topology_graph.link_order)
             try:
-                add_link(graph, portal1, portal2, reversible=True)
+                add_link(
+                    topology_graph, portal1, portal2, reversible=True)
             except DeadendError:
                 continue
-            if len(graph.link_order) == previous_links:
+            if len(topology_graph.link_order) == previous_links:
                 continue
-            adjacency[portal1].add(portal2)
-            adjacency[portal2].add(portal1)
+            neighbors[portal1].add(portal2)
+            neighbors[portal2].add(portal1)
+
+        retained_edges, base_planned = edge_sets(topology_graph)
+        improved_planned, topology = improve_topology(
+            len(topology_graph.nodes), retained_edges, base_planned,
+            self.plan.portals_gno, self.plan.portals_dists)
+
+        attempts = explore_topologies(
+            len(topology_graph.nodes), retained_edges, improved_planned,
+            self.plan.portals_gno, self.plan.portals_dists,
+            initial_triangles=topology['initial_triangles'])
+        if attempts:
+            # Intensify from the strongest basin found in the first pass.
+            # A separate deterministic seed is derived from that topology,
+            # making this more reliable than one very long annealing walk.
+            strongest_edges, _ = attempts[0]
+            attempts = explore_topologies(
+                len(topology_graph.nodes), retained_edges,
+                strongest_edges, self.plan.portals_gno,
+                self.plan.portals_dists,
+                initial_triangles=topology['initial_triangles'],
+                restarts=8, steps=400) + attempts
+        attempts.append((improved_planned, topology))
+        attempts.append((base_planned, {
+            'method': 'shortest_planar_completion',
+            'flips': [],
+            'triangle_gain': 0,
+            'initial_triangles': topology['initial_triangles'],
+            'final_triangles': topology['initial_triangles'],
+        }))
+
+        # Full gameplay validation is more expensive than geometric search.
+        # Deduplicate candidates, then try them strictly by Field/AP score so
+        # no route or key statistic can displace a higher-Field topology.
+        unique_attempts = {}
+        for planned_edges, diagnostics in attempts:
+            identity = frozenset(planned_edges)
+            unique_attempts.setdefault(identity, diagnostics)
+        attempts = sorted(
+            [(set(identity), diagnostics)
+             for identity, diagnostics in unique_attempts.items()],
+            key=lambda item: (
+                -item[1]['final_triangles'],
+                tuple(sorted(item[0]))))
+
+        for planned_edges, diagnostics in attempts:
+            graph = self._build_continuation_candidate(
+                retained_edges, planned_edges, diagnostics)
+            if graph is not None:
+                return graph
+
+        graph = copy.deepcopy(self.plan.graph)
+        graph.ap = -1
+        graph.length = np.inf
+        graph.max_keys = np.inf
+        return graph
+
+    def _build_continuation_candidate(
+            self, retained_edges, planned_edges, diagnostics):
+        """Materialize, orient, route-optimize, and validate one topology."""
+        schedule = schedule_topology(
+            len(self.plan.graph.nodes), retained_edges, planned_edges,
+            self.plan.portals_dists)
+        if schedule is None:
+            return None
+
+        graph = copy.deepcopy(self.plan.graph)
+        graph.firstgen_fields = []
+        generated_fields = []
+        for (portal1, portal2), common_neighbors in schedule:
+            if can_originate_link(graph, portal1, portal2):
+                origin, target = portal1, portal2
+            elif can_originate_link(graph, portal2, portal1):
+                origin, target = portal2, portal1
+            else:
+                return None
+            order = len(graph.link_order)
+            graph.add_edge(
+                origin, target, order=order, reversible=True,
+                fields=[], depends=[], existing=False)
+            graph.link_order.append((origin, target))
             for neighbor in common_neighbors:
                 field = Field(
                     [portal1, portal2, neighbor], exterior=False)
@@ -184,7 +270,51 @@ class Generator:
 
         graph.firstgen_fields = generated_fields
         graph.continuation_fallback = True
-        return self._finalize_graph(graph, reorder=False)
+        graph.continuation_topology = diagnostics
+        graph = self._finalize_graph(graph, reorder=False)
+        if graph.ap < 0:
+            return None
+
+        # The triangle-incidence schedule proves the two-Fields-per-Link
+        # invariant, but it may activate a Field before a long outbound Link
+        # from its interior. Try the field-aware continuity scheduler even
+        # when that baseline order fails Router validation.
+        from .router import Router
+        baseline = copy.deepcopy(graph)
+        baseline.route_length_before = graph.length
+        baseline_valid = True
+        try:
+            Router(
+                baseline, self.plan.portals_dists,
+                num_agents=1).route_agents()
+        except ValueError:
+            baseline_valid = False
+        graph.route_length_before = graph.length
+
+        order = continuous_order(graph, self.plan.portals_dists)
+        if order is not None:
+            for link_order, link in enumerate(order):
+                graph.edges[link]['order'] = link_order
+            graph.link_order = list(order)
+            reset(graph, self.plan.portals_dists)
+            graph.num_fields = np.sum([
+                len(graph.edges[link]['fields'])
+                for link in planned_links(graph)])
+            graph.length = get_path_length(
+                graph, self.plan.portals_dists)
+            try:
+                Router(
+                    graph, self.plan.portals_dists,
+                    num_agents=1).route_agents()
+            except ValueError:
+                pass
+            else:
+                graph.route_continuity_optimized = True
+                graph.route_length_after = graph.length
+                return graph
+        if baseline_valid:
+            return baseline
+        return None
 
     def _finalize_graph(self, graph, reorder):
         """Orient, order, score, and return a completed candidate graph."""

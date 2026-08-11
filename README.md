@@ -23,19 +23,19 @@ generates a complete operation plan:
 
 Plans are selected in this order:
 
-1. maximize total AP;
-2. minimize the largest per-portal key shortage;
-3. minimize walking distance for one agent, or actual completion time for a
+1. maximize generated Fields and total AP;
+2. minimize walking distance for one agent, or actual completion time for a
    multi-agent operation.
 
 Field generation is partly randomized. Repeated runs can produce different
-link geometries or routes with the same AP and key requirement.
+link geometries or routes with the same AP.
 
 ## Highlights
 
-- **Maximum-AP field search** with bounded beam search and randomized fallback.
-- **Exact link-direction optimization** that minimizes key pressure while
-  respecting outbound-link limits.
+- **Maximum-AP field search** with bounded beam search, deterministic
+  basin-hopping topology exploration, and randomized fallback.
+- **Constraint-only link orientation** that ignores key inventory while
+  respecting outbound-link limits and link-under-field legality.
 - **Root-anchor trials** that expose non-reversible jet-link constraints before
   committing to a field tree.
 - **Implemented link-under-field handling**: an outbound link strictly shorter than
@@ -44,7 +44,7 @@ link geometries or routes with the same AP and key requirement.
 - **Executable schedule validation** by replaying the final link order against
   the active field state.
 - **Multi-agent route selection** based on the earliest actual operation finish
-  time among maximum-AP, minimum-key candidates.
+  time among maximum-AP candidates.
 - **China map alignment** through an independent GCJ-02 display layer and AMap
   background, without changing the WGS-84 coordinates used for planning.
 
@@ -275,12 +275,15 @@ are treated as current Intel state:
 
 When those links already form a dense closed mesh, Maxfield detects that the
 legacy stacked-field tree is no longer a suitable representation. It then uses
-a constrained continuation planner: retain the Intel graph, add shortest legal
-non-crossing links, allow each new link to complete at most two fields, optimize
-link directions, and replay the complete order against dependencies and the
-2,000 m link-under-field rule. Sparse existing-link inputs still compare this
-deterministic baseline with bounded stacked-field candidates and keep the
-higher-AP result.
+an AP-first constrained continuation planner: retain the Intel graph, build a
+maximum planar completion, then replace planned diagonals only when a legal
+positive edge flip creates more triangle Fields. Every accepted topology must
+still admit an order in which one Link completes at most two Fields. After
+exact direction optimization, a feasibility-lookahead scheduler groups actions
+at the same Portal and otherwise chooses the nearest legal origin. The complete
+schedule is replayed against dependencies and the 2,000 m link-under-field
+rule. Sparse existing-link inputs still compare this executable baseline with
+bounded stacked-field candidates and keep the higher-AP result.
 
 Only use this directive for friendly links which will remain during the
 operation. Both endpoints are planning candidates and must be present in the
@@ -387,20 +390,25 @@ documentation for API setup and quotas.
 ## How plan selection works
 
 1. Maxfield seeds retained Intel links and rejects crossing candidates. Dense
-   closed Intel meshes use constrained incremental continuation; other inputs
-   generate compatible exterior triangulations and recursively split their
-   interiors into candidate field trees.
+   closed Intel meshes use constrained incremental continuation. Positive
+   flips first reach a local AP maximum; deterministic basin hopping then
+   permits temporary neutral/negative flips to search higher-Field topologies
+   without changing retained links or total Link count. Other inputs generate
+   compatible exterior triangulations and recursively split their interiors.
 2. A bounded beam/retry search keeps promising splitters based on portal degree,
-   estimated key pressure, and child-triangle balance. Randomized construction
-   remains a fallback.
+   execution pressure, and child-triangle balance. Randomized construction
+   remains a fallback; Portal-key inventory is not an optimization input.
 3. Legal root anchors are trial-built so fixed jet-link direction and outbound
    pressure are known before choosing a tree.
-4. Reversible links are oriented with exact network-flow optimization.
-5. Candidates are ranked by AP first, then maximum key shortage, then walking
-   distance as a shortlist prefilter.
-6. For multi-agent operations, retained equal-AP, equal-key plans are routed
+4. Reversible links are oriented with an exact network-flow feasibility solve;
+   keys do not affect the selected direction.
+5. Continuation schedules use feasibility lookahead to minimize travel between
+   legal Link origins without changing AP, Field count, or dependencies.
+6. Candidates are ranked by AP/Field count first, then walking distance as a
+   shortlist prefilter.
+7. For multi-agent operations, retained equal-AP plans are routed
    within the configured shared budget and compared by actual finish time.
-7. The final schedule is replayed to validate dependencies, fields, and the
+8. The final schedule is replayed to validate dependencies, fields, and the
    implemented link-under-field rule.
 
 This search is bounded rather than exhaustive. Increasing
@@ -442,7 +450,7 @@ rule or objective being preserved.
 
 Maxfield v4 is a Python 3 rewrite by Trey Wenger, based on the original concept
 and work by J. Peter Baker. This fork continues the algorithm and execution-rule
-work with an emphasis on maximum AP, low key pressure, and executable schedules.
+work with an emphasis on maximum AP and executable schedules.
 
 The following projects were reviewed as comparative algorithmic references
 during the analysis and optimization of this fork:

@@ -6,7 +6,7 @@ import itertools
 
 import numpy as np
 
-from .field import Field, outbound_limit
+from .field import Field
 from .linkstate import existing_links
 
 
@@ -59,7 +59,7 @@ def _partition_contents(vertices, contents, splitter, portals_gno):
 
 
 def _state_score(state, graph):
-    """Score a partial split tree by executability-oriented lower bounds."""
+    """Score a partial split tree without considering Portal keys."""
     degrees = {portal: 0 for portal in graph.nodes}
     for portal1, portal2 in state['edges']:
         if (portal1, portal2) in state['existing_edges']:
@@ -67,32 +67,13 @@ def _state_score(state, graph):
         degrees[portal1] += 1
         degrees[portal2] += 1
 
-    # At least degree-outbound_limit incident links must target a portal.
-    unavoidable_shortage = max(
-        max(0, degrees[portal] -
-            max(0, outbound_limit(graph, portal)-
-                graph.out_degree(portal))) -
-        graph.nodes[portal].get('keys', 0)
-        for portal in graph.nodes)
-
-    # Half of the incident links is a useful orientation-neutral estimate
-    # of balanced key pressure. Exact direction optimization runs later.
-    estimated_shortages = {
-        portal: ((degrees[portal]+1)//2 -
-                 graph.nodes[portal].get('keys', 0))
-        for portal in graph.nodes}
-    max_estimated_shortage = max(estimated_shortages.values())
-    squared_shortage = sum(
-        max(0, shortage)**2
-        for shortage in estimated_shortages.values())
     max_degree = max(degrees.values())
+    squared_degree = sum(degree**2 for degree in degrees.values())
     largest_pending = max(
         (len(item[2]) for item in state['pending']), default=0)
 
-    return (unavoidable_shortage,
-            max_estimated_shortage,
-            max_degree,
-            squared_shortage,
+    return (max_degree,
+            squared_degree,
             state['imbalance'],
             largest_pending,
             state['tie'])

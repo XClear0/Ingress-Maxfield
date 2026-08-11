@@ -43,8 +43,8 @@ _AP_PER_FIELD = 1250
 
 
 def _result_priority(result):
-    """Rank plans by AP, key pressure, then single-agent distance."""
-    return (-result.ap, result.max_keys, result.length)
+    """Rank plans strictly by AP, then single-agent distance."""
+    return (-result.ap, result.length)
 
 
 def _graph_route_signature(graph):
@@ -53,7 +53,7 @@ def _graph_route_signature(graph):
 
 
 def _select_route_candidates(results, limit):
-    """Keep diverse max-AP/min-key plans for actual route evaluation."""
+    """Keep diverse maximum-AP plans for actual route evaluation."""
     if limit < 1:
         raise ValueError("route_candidate_plans must be at least 1")
     results = [result for result in results if result.ap >= 0]
@@ -61,12 +61,8 @@ def _select_route_candidates(results, limit):
         raise ValueError("Field generation produced no valid plans")
 
     best_ap = max(result.ap for result in results)
-    ap_candidates = [result for result in results
-                     if result.ap == best_ap]
-    best_keys = min(result.max_keys for result in ap_candidates)
     eligible = sorted(
-        [result for result in ap_candidates
-         if result.max_keys == best_keys],
+        [result for result in results if result.ap == best_ap],
         key=lambda result: result.length)
 
     selected = []
@@ -246,10 +242,10 @@ class Plan:
                  splitter_beam_width=8, route_candidate_plans=3,
                  max_field_attempts=None):
         """
-        Generate many fielding plans, retain those that maximize AP and
-        minimize the maximum number of required keys, then use single-agent
-        walking distance to build a bounded shortlist. Multi-agent routing
-        later selects the final graph by actual completion time.
+        Generate many fielding plans, retain those that maximize Fields/AP,
+        then use single-agent walking distance to build a bounded shortlist.
+        Multi-agent routing later selects the final graph by actual
+        completion time.
 
         Inputs:
           num_field_iterations :: integer
@@ -265,7 +261,7 @@ class Plan:
             Number of recursive splitter plans retained during beam search.
             Set to 0 to use only randomized splitter selection.
           route_candidate_plans :: integer
-            Number of equal-AP, equal-key field plans retained for actual
+            Number of equal-AP field plans retained for actual
             multi-agent route evaluation. Single-agent plans retain one.
           max_field_attempts :: integer or None
             Candidate-wide randomized retry limit. None is unbounded.
@@ -394,9 +390,9 @@ class Plan:
                       format(time.time()-start_time))
                 print()
         #
-        # Retain a bounded, diverse shortlist with the best AP and key
-        # pressure. Multi-agent plans are selected later using actual routed
-        # completion time; single-agent distance remains the cheap prefilter.
+        # Retain a bounded, diverse shortlist with maximum AP. Multi-agent
+        # plans are selected later using actual routed completion time;
+        # single-agent distance remains the cheap prefilter.
         limited_candidates = sum(
             bool(getattr(result, 'field_search_limited', False))
             for result in results)
@@ -430,8 +426,13 @@ class Plan:
               format(self.graph.num_existing_fields))
         print("    new fields      = {0}".
               format(self.graph.num_fields))
-        print("    max keys needed = {0}".
-              format(self.graph.max_keys))
+        if (hasattr(self.graph, 'continuation_topology') and
+                self.graph.continuation_topology.get('triangle_gain', 0)):
+            topology = self.graph.continuation_topology
+            print("    AP topology gain = +{0} fields ({1})".
+                  format(
+                      topology.get('triangle_gain', 0),
+                      topology.get('method', 'positive edge flips')))
         print("    AP from new portals = {0}".
               format(self.graph.ap_portals))
         print("    AP from links   = {0}".
@@ -440,6 +441,12 @@ class Plan:
               format(self.graph.ap_fields))
         print("    TOTAL AP        = {0}".
               format(self.graph.ap))
+        if (hasattr(self.graph, 'route_length_before') and
+                self.graph.length < self.graph.route_length_before):
+            print("    route walk      = {0:.1f} km (before {1:.1f} km)".
+                  format(
+                      self.graph.length / 1000.,
+                      self.graph.route_length_before / 1000.))
         print("==============================")
         print()
 

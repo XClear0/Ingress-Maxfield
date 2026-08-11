@@ -58,7 +58,7 @@ def build_parser():
               'portals grows. Set to 0 for randomized splitters only.'))
     parser.add_argument(
         '--route_candidate_plans', type=int, default=None,
-        help=('Equal-AP, equal-key field plans compared using actual '
+        help=('Equal-AP field plans compared using actual '
               'multi-agent completion time. By default this decreases '
               'for large inputs and is 1 with one agent.'))
     parser.add_argument(

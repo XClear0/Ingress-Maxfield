@@ -21,7 +21,7 @@ def make_result(ap, max_keys, length, ordered_links):
 
 
 class PlanPriorityTests(unittest.TestCase):
-    def test_equal_ap_prefers_keys_before_distance(self):
+    def test_equal_ap_ignores_keys_and_prefers_distance(self):
         short_but_key_heavy = SimpleNamespace(
             ap=1000, max_keys=5, length=100)
         longer_but_executable = SimpleNamespace(
@@ -31,7 +31,7 @@ class PlanPriorityTests(unittest.TestCase):
             [short_but_key_heavy, longer_but_executable],
             key=_result_priority)
 
-        self.assertIs(best, longer_but_executable)
+        self.assertIs(best, short_but_key_heavy)
 
     def test_ap_remains_primary_objective(self):
         lower_ap = SimpleNamespace(ap=999, max_keys=1, length=10)
@@ -41,7 +41,7 @@ class PlanPriorityTests(unittest.TestCase):
 
         self.assertIs(best, higher_ap)
 
-    def test_route_shortlist_never_trades_ap_or_keys_for_distance(self):
+    def test_route_shortlist_keeps_max_ap_regardless_of_keys(self):
         best_first = make_result(1000, 3, 200, [(0, 1), (1, 2)])
         best_second = make_result(1000, 3, 300, [(0, 2), (2, 1)])
         lower_ap = make_result(999, 1, 10, [(1, 0)])
@@ -50,7 +50,7 @@ class PlanPriorityTests(unittest.TestCase):
         selected = _select_route_candidates(
             [lower_ap, more_keys, best_second, best_first], 3)
 
-        self.assertEqual(selected, [best_first, best_second])
+        self.assertEqual(selected, [more_keys, best_first, best_second])
 
     def test_route_shortlist_removes_duplicate_ordered_plans(self):
         first = make_result(1000, 3, 100, [(0, 1), (1, 2)])

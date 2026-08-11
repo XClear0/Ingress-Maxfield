@@ -66,29 +66,27 @@ class FielderLookaheadTests(unittest.TestCase):
         self.assertEqual(graph.link_order, [])
         self.assertEqual(graph.firstgen_fields, [])
 
-    def test_ranking_accounts_for_keys_already_held(self):
+    def test_ranking_ignores_keys_already_held(self):
         portals_gno = np.array([
             [0.0, 0.0],
             [10.0, 0.0],
             [0.0, 10.0],
             [2.0, 2.0],
         ])
-        graph = make_graph(4, keys={0: 10})
-        candidates = [
-            Field([0, 1, 2], exterior=True),
-            Field([1, 2, 0], exterior=True),
-        ]
-        for candidate in candidates:
-            candidate.get_contents(portals_gno)
-            candidate.split(3)
 
-        ranked = rank_field_candidates(
-            graph, portals_gno, candidates)
+        def ranked_roots(keys):
+            graph = make_graph(4, keys=keys)
+            candidates = [
+                Field([0, 1, 2], exterior=True),
+                Field([1, 2, 0], exterior=True),
+            ]
+            for candidate in candidates:
+                candidate.get_contents(portals_gno)
+                candidate.split(3)
+            return [candidate.vertices[0] for candidate in
+                    rank_field_candidates(graph, portals_gno, candidates)]
 
-        # Rooting at portal 0 makes it the fixed origin of an interior jet
-        # link, wasting its stocked-key advantage. Another root lets the
-        # reversible links target portal 0 instead.
-        self.assertEqual(ranked[0].vertices[0], 1)
+        self.assertEqual(ranked_roots({}), ranked_roots({0: 10, 1: 20}))
 
     def test_field_contents_are_vectorized_and_cached_by_vertices(self):
         portals_gno = np.array([

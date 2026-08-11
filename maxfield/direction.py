@@ -72,9 +72,8 @@ def _direction_state(graph):
     }
 
 
-def _solve_orientation(graph, state, max_key_shortage,
-                       max_indegree=None, prefer_current=False):
-    """Solve one bounded orientation feasibility/min-cost problem."""
+def _solve_orientation(graph, state, prefer_current=False):
+    """Find a legal orientation without using Portal-key inventory."""
     reversible = state['reversible']
     num_reversible = len(reversible)
     if not reversible:
@@ -100,14 +99,7 @@ def _solve_orientation(graph, state, max_key_shortage,
 
     for portal in state['portals']:
         minimum = state['minimum_targets'][portal]
-        maximum = min(
-            state['reversible_degree'][portal],
-            max_key_shortage + graph.nodes[portal].get('keys', 0) -
-            state['fixed_in'][portal])
-        if max_indegree is not None:
-            maximum = min(
-                maximum,
-                max_indegree - state['fixed_in'][portal])
+        maximum = state['reversible_degree'][portal]
         if maximum < minimum:
             raise nx.NetworkXUnfeasible
 
@@ -136,33 +128,17 @@ def _solve_orientation(graph, state, max_key_shortage,
     return targets
 
 
-def _minimum_feasible(low, high, feasible):
-    """Return the minimum integer in an inclusive feasible range."""
-    while low < high:
-        middle = (low + high) // 2
-        try:
-            feasible(middle)
-        except nx.NetworkXUnfeasible:
-            low = middle + 1
-        else:
-            high = middle
-    # Confirm the final bound and surface a clear error if the graph itself
-    # was already inconsistent.
-    feasible(low)
-    return low
-
-
 def optimize_link_directions(graph):
-    """Orient reversible links to minimize key pressure exactly.
+    """Orient reversible links only to satisfy gameplay constraints.
 
-    The primary objective is the maximum number of additional keys needed
-    at any portal (in-degree minus keys already held). The secondary
-    objective is maximum raw in-degree. Outbound limits are hard
-    constraints. Among equally good solutions, existing directions are
-    retained where possible so link-order optimization remains stable.
+    Portal-key inventory and inbound-key counts are deliberately absent from
+    the objective. Outbound limits and the link-under-field rule are hard
+    constraints. Among feasible solutions, existing directions are retained
+    where possible so link-order and route optimization remain stable.
 
     The field tree, undirected link set, link order, and edge attributes are
-    preserved. A summary dictionary is returned for diagnostics.
+    preserved. Key statistics are returned for reporting only and never
+    influence the selected orientation.
     """
     state = _direction_state(graph)
     reversible = state['reversible']
@@ -179,35 +155,9 @@ def optimize_link_directions(graph):
             'max_indegree': max(indegrees, default=0),
         }
 
-    minimum_shortage = max(
-        state['fixed_in'][portal] + state['minimum_targets'][portal] -
-        graph.nodes[portal].get('keys', 0)
-        for portal in state['portals'])
-    maximum_shortage = max(
-        state['fixed_in'][portal] + state['reversible_degree'][portal] -
-        graph.nodes[portal].get('keys', 0)
-        for portal in state['portals'])
     try:
-        best_shortage = _minimum_feasible(
-            minimum_shortage,
-            maximum_shortage,
-            lambda bound: _solve_orientation(graph, state, bound))
-
-        minimum_indegree = max(
-            state['fixed_in'][portal] + state['minimum_targets'][portal]
-            for portal in state['portals'])
-        maximum_indegree = max(
-            state['fixed_in'][portal] + state['reversible_degree'][portal]
-            for portal in state['portals'])
-        best_indegree = _minimum_feasible(
-            minimum_indegree,
-            maximum_indegree,
-            lambda bound: _solve_orientation(
-                graph, state, best_shortage, max_indegree=bound))
-
         targets = _solve_orientation(
-            graph, state, best_shortage, max_indegree=best_indegree,
-            prefer_current=True)
+            graph, state, prefer_current=True)
     except nx.NetworkXUnfeasible as error:
         raise DirectionError(
             "No link orientation satisfies the outbound limits.") from error
@@ -227,8 +177,15 @@ def optimize_link_directions(graph):
         # edge order so every stored tuple has the final direction.
         graph.link_order = ordered_planned_links(graph)
 
+    shortages = [
+        planned_in_degree(graph, portal) -
+        graph.nodes[portal].get('keys', 0)
+        for portal in state['portals']]
+    indegrees = [
+        planned_in_degree(graph, portal)
+        for portal in state['portals']]
     return {
         'flips': flips,
-        'max_keys': best_shortage,
-        'max_indegree': best_indegree,
+        'max_keys': max(shortages, default=0),
+        'max_indegree': max(indegrees, default=0),
     }

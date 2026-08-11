@@ -33,7 +33,6 @@ import numpy as np
 from .direction import DirectionError, optimize_link_directions
 from .field import (Field, DeadendError, SearchLimitError,
                     outbound_limit)
-from .linkstate import planned_in_degree
 from .splitter import plan_field_splits
 
 # Number of attempts to complete a field in the event of a deadend
@@ -43,8 +42,8 @@ _N_FIELD_ATTEMPTS = 100
 _DEFAULT_SPLITTER_BEAM_WIDTH = 8
 
 # Trial only the strongest few splitter trees for each anchor. Testing every
-# retained tree adds substantial runtime with little improvement in final key
-# pressure because the beam score has already filtered the weaker trees.
+# retained tree adds substantial runtime after the beam score has already
+# filtered weaker trees.
 _ANCHOR_SPLITTER_TRIALS = 2
 
 
@@ -57,20 +56,13 @@ def anchor_variants(vertices):
             for offset in range(3)]
 
 
-def _graph_pressure_score(graph, direction_result):
-    """Rank a trial graph by current key and outbound-link pressure."""
-    shortages = [
-        planned_in_degree(graph, portal) -
-        graph.nodes[portal].get('keys', 0)
-        for portal in graph.nodes]
+def _graph_execution_score(graph):
+    """Rank equal-AP trial graphs by outbound execution pressure."""
     outbound_pressure = [
         graph.out_degree(portal) / outbound_limit(graph, portal)
         for portal in graph.nodes]
 
     return (
-        direction_result['max_keys'],
-        direction_result['max_indegree'],
-        sum(max(0, shortage) ** 2 for shortage in shortages),
         max(outbound_pressure, default=0),
         sum(graph.out_degree(portal) ** 2 for portal in graph.nodes),
     )
@@ -80,9 +72,10 @@ def rank_field_candidates(graph, portals_gno, candidates):
     """Trial-build and rank complete field trees without mutating graph.
 
     Root-anchor choice fixes the direction of many non-reversible jet links.
-    Each candidate is therefore built on a private graph copy, its reversible
-    links are optimally oriented, and its observed portal pressure is used for
-    ranking. Candidates that cannot be built are discarded.
+    Each candidate is therefore built on a private graph copy and its
+    reversible links are oriented for feasibility. Key inventory and inbound
+    key counts do not influence ranking. Candidates that cannot be built are
+    discarded.
     """
     ranked = []
     for index, candidate in enumerate(candidates):
@@ -91,10 +84,10 @@ def rank_field_candidates(graph, portals_gno, candidates):
         try:
             trial_field.build_links(trial_graph, portals_gno)
             trial_field.build_final_links(trial_graph, portals_gno)
-            direction_result = optimize_link_directions(trial_graph)
+            optimize_link_directions(trial_graph)
         except (DeadendError, DirectionError):
             continue
-        score = _graph_pressure_score(trial_graph, direction_result)
+        score = _graph_execution_score(trial_graph)
         ranked.append((score, index, candidate))
 
     ranked.sort(key=lambda item: (item[0], item[1]))
