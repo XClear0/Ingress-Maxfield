@@ -51,6 +51,15 @@ _AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
 _AP_PER_LINK = 313
 _AP_PER_FIELD = 1250
 
+
+def _field_candidate_seed(index, portal_count, existing_link_count):
+    """Return a deterministic, distinct NumPy seed for one candidate."""
+    return int((
+        (int(index) + 1) * 2654435761 +
+        int(portal_count) * 2246822519 +
+        int(existing_link_count) * 3266489917
+    ) & 0xffffffff)
+
 def reset(graph, portals_dists=None):
     """
     After re-ordering links in the plan, we must reset the
@@ -102,8 +111,7 @@ class Generator:
 
         Inputs:
           num :: integer
-            The index of this Generator object, which is typically
-            called via multiprocessing.Pool. Unused.
+            Candidate index used as an independent deterministic random seed.
 
         Returns: graph
           graph :: nextworkx graph object
@@ -113,6 +121,13 @@ class Generator:
         # Copy the original graph for completion
         #
         graph = copy.deepcopy(self.plan.graph)
+        random_seed = _field_candidate_seed(
+            num, len(self.plan.portals), len(self.plan.existing_links))
+        # Fielder and splitter currently use NumPy's module-level random API.
+        # Reseeding per task prevents forked workers from exploring identical
+        # candidates while preserving reproducibility across worker counts.
+        np.random.seed(random_seed)
+        graph.random_seed = random_seed
         #
         # Initialize fielder
         #
@@ -142,7 +157,8 @@ class Generator:
             return graph
         return self._finalize_graph(graph, reorder=True)
 
-    def generate_continuation_fallback(self, topology_search_runtime=None):
+    def generate_continuation_fallback(self, topology_search_runtime=None,
+                                       num_cpus=1):
         """Extend retained Intel links with an AP-first executable plan.
 
         The legacy generator builds stacked field trees and can be unable to
@@ -158,6 +174,7 @@ class Generator:
             topology_search_runtime = tuning.auto_topology_search_runtime(
                 len(self.plan.graph.nodes), len(self.plan.existing_links))
         topology_search_runtime = max(0, int(topology_search_runtime))
+        topology_workers = max(1, int(num_cpus or 1))
         hard_deadline = search_started + topology_search_runtime
         validation_reserve = (
             min(
@@ -207,11 +224,20 @@ class Generator:
         attempts = []
         archive = {}
         best_score = topology['final_triangles']
+        field_score_upper = (
+            self.plan.ap_bound['existing_field_count'] +
+            self.plan.ap_bound['new_field_upper'])
         wave = 0
         measured_steps_per_second = None
         last_report = search_started
 
+        if (self.plan.verbose and topology_search_runtime and
+                topology_workers > 1):
+            print("  topology basin hopping: up to {0} parallel restart "
+                  "worker(s).".format(topology_workers))
+
         while (topology_search_runtime and
+               best_score < field_score_upper and
                time.monotonic() < search_deadline):
             ranked_archive = sorted(
                 archive.values(),
@@ -259,7 +285,9 @@ class Generator:
                 deadline=search_deadline,
                 minimum_score=max(
                     topology['final_triangles'] + 1,
-                    best_score - 3))
+                    best_score - 3),
+                maximum_score=field_score_upper,
+                num_workers=topology_workers)
             wave_elapsed = max(0.001, time.monotonic()-wave_started)
             used_restarts = (restarts if restarts is not None else
                              min(7, max(
@@ -330,6 +358,7 @@ class Generator:
                 'search_elapsed_seconds': round(search_elapsed, 3),
                 'search_waves': wave,
                 'search_candidates': len(archive),
+                'search_workers': topology_workers,
             })
             identity = frozenset(planned_edges)
             unique_attempts.setdefault(identity, diagnostics)

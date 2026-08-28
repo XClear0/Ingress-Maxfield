@@ -31,6 +31,7 @@ import numpy as np
 import networkx as nx
 from scipy.spatial import ConvexHull
 from . import geometry
+from .bounds import theoretical_ap_upper_bound
 from .field import Field
 from .generator import Generator, reset
 from .linkstate import ordered_planned_links
@@ -78,6 +79,64 @@ def _select_route_candidates(results, limit):
     return selected
 
 
+def _select_executable_route_candidates(results, limit, portals_dists):
+    """Keep the highest-AP plans whose generated order is executable.
+
+    Field generation can occasionally produce a high-scoring topology whose
+    stored Link order violates a runtime rule (for example, one Link closing
+    more than two Fields).  Validate candidates one AP tier at a time so an
+    invalid high-AP result cannot discard a lower-AP executable fallback.
+    """
+    if limit < 1:
+        raise ValueError("route_candidate_plans must be at least 1")
+    generated = [result for result in results if result.ap >= 0]
+    if not generated:
+        raise ValueError("Field generation produced no valid plans")
+
+    validation_errors = []
+    for ap in sorted({result.ap for result in generated}, reverse=True):
+        eligible = sorted(
+            [result for result in generated if result.ap == ap],
+            key=lambda result: result.length)
+        selected = []
+        signatures = set()
+        for result in eligible:
+            signature = _graph_route_signature(result)
+            if signature in signatures:
+                continue
+            try:
+                # A serialized replay is deterministic and validates the
+                # generated Link order without invoking the route optimizer.
+                Router(result, portals_dists, num_agents=1).route_agents()
+            except ValueError as error:
+                result.validation_error = str(error)
+                validation_errors.append((ap, str(error)))
+                continue
+            signatures.add(signature)
+            selected.append(result)
+            if len(selected) == limit:
+                break
+        if selected:
+            return selected
+
+    raise ValueError(
+        "Field generation produced no executable plans: {0}".
+        format(validation_errors))
+
+
+def _executable_upper_bound_signature(result, ap_upper_bound,
+                                      portals_dists):
+    """Return a route signature only when a result reaches a valid bound."""
+    if result.ap != ap_upper_bound:
+        return None
+    try:
+        Router(result, portals_dists, num_agents=1).route_agents()
+    except ValueError as error:
+        result.validation_error = str(error)
+        return None
+    return _graph_route_signature(result)
+
+
 class Plan:
     """
     The Plan object handles the generation of the optimal fielding
@@ -119,6 +178,7 @@ class Plan:
         self.assignments = None
         self.build_time = np.inf
         self.route_candidates = []
+        self.ap_bound = None
         #
         # Get portal coordinates
         #
@@ -237,6 +297,8 @@ class Plan:
                 if component_edges >= 2 * len(component) - 3:
                     self.prefer_continuation_planner = True
                     break
+        self.ap_bound = theoretical_ap_upper_bound(
+            self.graph, len(self.perim_portals))
 
     def optimize(self, num_field_iterations=100, num_cpus=1,
                  splitter_beam_width=8, route_candidate_plans=3,
@@ -285,9 +347,15 @@ class Plan:
         if (topology_search_runtime is not None and
                 topology_search_runtime < 0):
             raise ValueError("topology_search_runtime cannot be negative")
+        if num_cpus < 1:
+            num_cpus = mp.cpu_count()
         self.splitter_beam_width = splitter_beam_width
         self.route_candidate_plans = route_candidate_plans
         self.max_field_attempts = max_field_attempts
+        candidate_limit = (route_candidate_plans
+                           if self.num_agents > 1 else 1)
+        upper_bound_signatures = set()
+        ap_upper_reached = False
         generator = Generator(self)
         continuation_result = None
         if self.prefer_continuation_planner:
@@ -296,7 +364,8 @@ class Plan:
                 start_time = time.time()
             continuation_result = \
                 generator.generate_continuation_fallback(
-                    topology_search_runtime=topology_search_runtime)
+                    topology_search_runtime=topology_search_runtime,
+                    num_cpus=num_cpus)
             if continuation_result.ap >= 0:
                 # A serialized replay is cheap and proves the generated order
                 # satisfies dependencies, the two-fields-per-link invariant,
@@ -328,13 +397,24 @@ class Plan:
             results = []
             progress_step = max(1, num_field_iterations // 10)
             for index in range(num_field_iterations):
-                results.append(generator.generate(index))
+                result = generator.generate(index)
+                results.append(result)
                 completed = index + 1
                 if (self.verbose and
                         (completed == num_field_iterations or
                          completed % progress_step == 0)):
                     print("  field candidates: {0}/{1}".
                           format(completed, num_field_iterations))
+                signature = _executable_upper_bound_signature(
+                    result, self.ap_bound['ap'], self.portals_dists)
+                if signature is not None:
+                    upper_bound_signatures.add(signature)
+                if len(upper_bound_signatures) >= candidate_limit:
+                    ap_upper_reached = True
+                    if self.verbose:
+                        print("  theoretical AP upper bound reached; "
+                              "stopping field generation early.")
+                    break
             if self.verbose:
                 print("Field generation runtime: {0:.1f} seconds.".
                       format(time.time()-start_time))
@@ -343,8 +423,6 @@ class Plan:
             #
             # multiprocessing
             #
-            if num_cpus < 1:
-                num_cpus = mp.cpu_count()
             with mp.Pool(num_cpus) as pool:
                 if self.verbose:
                     print("Starting field generation with {0} CPUs.".
@@ -368,6 +446,16 @@ class Plan:
                              completed % progress_step == 0)):
                         print("  field candidates: {0}/{1}".
                               format(completed, num_field_iterations))
+                    signature = _executable_upper_bound_signature(
+                        result, self.ap_bound['ap'], self.portals_dists)
+                    if signature is not None:
+                        upper_bound_signatures.add(signature)
+                    if len(upper_bound_signatures) >= candidate_limit:
+                        ap_upper_reached = True
+                        if self.verbose:
+                            print("  theoretical AP upper bound reached; "
+                                  "stopping field generation early.")
+                        break
                 if self.verbose:
                     print("Field generation runtime: {0:.1f} seconds.".
                           format(time.time()-start_time))
@@ -377,13 +465,15 @@ class Plan:
         # are present. For sparse inputs it competes with randomized stacked
         # field candidates; for incompatible closed meshes it guarantees that
         # bounded legacy search can still return a real, executable plan.
-        if self.existing_links and continuation_result is None:
+        if (self.existing_links and continuation_result is None and
+                not ap_upper_reached):
             if self.verbose:
                 print("Generating constrained existing-Link continuation "
                       "candidate.")
                 start_time = time.time()
             continuation_result = generator.generate_continuation_fallback(
-                topology_search_runtime=topology_search_runtime)
+                topology_search_runtime=topology_search_runtime,
+                num_cpus=num_cpus)
             if continuation_result.ap >= 0:
                 try:
                     Router(
@@ -400,9 +490,10 @@ class Plan:
                       format(time.time()-start_time))
                 print()
         #
-        # Retain a bounded, diverse shortlist with maximum AP. Multi-agent
-        # plans are selected later using actual routed completion time;
-        # single-agent distance remains the cheap prefilter.
+        # Retain a bounded, diverse shortlist from the highest AP tier that
+        # passes an exact serialized execution replay. Multi-agent plans are
+        # selected later using actual routed completion time; single-agent
+        # distance remains the cheap prefilter within each AP tier.
         limited_candidates = sum(
             bool(getattr(result, 'field_search_limited', False))
             for result in results)
@@ -411,11 +502,9 @@ class Plan:
                   format(limited_candidates, len(results)))
             print()
 
-        candidate_limit = (route_candidate_plans
-                           if self.num_agents > 1 else 1)
         try:
-            self.route_candidates = _select_route_candidates(
-                results, candidate_limit)
+            self.route_candidates = _select_executable_route_candidates(
+                results, candidate_limit, self.portals_dists)
         except ValueError as error:
             if limited_candidates:
                 raise ValueError(
@@ -424,6 +513,12 @@ class Plan:
                     "the Portal/existing-Link set.") from error
             raise
         self.graph = self.route_candidates[0]
+        if self.graph.ap > self.ap_bound['ap']:
+            raise ValueError(
+                "Generated AP exceeds the mathematical upper bound; "
+                "the plan statistics are inconsistent.")
+        self.graph.ap_upper_bound = self.ap_bound['ap']
+        self.graph.ap_upper_gap = self.ap_bound['ap'] - self.graph.ap
         print("==============================")
         print("Maxfield Plan Results:")
         print("    portals         = {0}".
@@ -451,6 +546,19 @@ class Plan:
               format(self.graph.ap_fields))
         print("    TOTAL AP        = {0}".
               format(self.graph.ap))
+        print("    theoretical AP upper bound = {0}".
+              format(self.graph.ap_upper_bound))
+        gap_percentage = (
+            100. * self.graph.ap_upper_gap / self.graph.ap_upper_bound
+            if self.graph.ap_upper_bound else 0.)
+        print("    maximum possible AP gap <= {0} ({1:.2f}%)".
+              format(self.graph.ap_upper_gap, gap_percentage))
+        if self.graph.ap_upper_gap == 0:
+            print("    AP conclusion   = theoretical upper bound reached; "
+                  "maximum AP proven")
+        else:
+            print("    AP conclusion   = true optimum is between current AP "
+                  "and the theoretical upper bound")
         if (hasattr(self.graph, 'route_length_before') and
                 self.graph.length < self.graph.route_length_before):
             print("    route walk      = {0:.1f} km (before {1:.1f} km)".

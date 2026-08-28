@@ -1,5 +1,6 @@
 import time
 import unittest
+from unittest.mock import patch
 
 import networkx as nx
 import numpy as np
@@ -69,6 +70,37 @@ class ContinuationTopologyTests(unittest.TestCase):
             deadline=time.monotonic()-1)
 
         self.assertEqual(candidates, [])
+
+    def test_restarts_are_dispatched_across_requested_workers(self):
+        class FakePool:
+            processes = None
+            job_count = None
+
+            def __init__(self, processes):
+                self.__class__.processes = processes
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc_value, traceback):
+                return False
+
+            def map(self, function, jobs, chunksize=1):
+                jobs = list(jobs)
+                self.__class__.job_count = len(jobs)
+                return [function(job) for job in jobs]
+
+        with patch('maxfield.continuation.mp.Pool', FakePool):
+            with patch(
+                    'maxfield.continuation._explore_topology_restart',
+                    return_value=[]):
+                explore_topologies(
+                    6, self.retained, self.planned,
+                    self.coords, self.distances,
+                    restarts=4, steps=1, num_workers=3)
+
+        self.assertEqual(FakePool.processes, 3)
+        self.assertEqual(FakePool.job_count, 4)
 
 
 class ContinuationRouteTests(unittest.TestCase):

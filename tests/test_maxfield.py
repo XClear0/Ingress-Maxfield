@@ -37,6 +37,7 @@ class SearchConfigurationDisplayTests(unittest.TestCase):
         self.assertNotIn('Auto-tuned search', output)
         self.assertNotIn('64 iterations', output)
         self.assertIn('1650 seconds', output)
+        self.assertIn('16 parallel restart worker(s)', output)
         self.assertIn('deadline-driven', output)
 
     def test_dense_mesh_reports_bypass_for_explicit_values_too(self):

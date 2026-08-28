@@ -32,8 +32,10 @@ link geometries or routes with the same AP.
 
 ## Highlights
 
-- **Maximum-AP field search** with bounded beam search, deterministic
-  basin-hopping topology exploration, and randomized fallback.
+- **Maximum-AP field search** with bounded beam search, parallel independent
+  basin-hopping restarts, and independently seeded randomized candidates.
+- **Mathematical AP ceiling** reporting the current score, a safe planar upper
+  bound, and the maximum possible remaining AP gap.
 - **Constraint-only link orientation** that ignores key inventory while
   respecting outbound-link limits and link-under-field legality.
 - **Root-anchor trials** that expose non-reversible jet-link constraints before
@@ -173,7 +175,7 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | --- | ---: | --- |
 | `-n`, `--num_agents` | `1` | Number of cooperating agents. |
 | `--num_field_iterations` | auto | Candidate count selected from interior-portal count and effective workers. Explicitly increase it for a longer final-quality search. |
-| `-c`, `--num_cpus` | auto | Workers selected from CPU affinity and available/cgroup memory. Values below `1` force all visible CPUs. |
+| `-c`, `--num_cpus` | auto | Workers for independently seeded field candidates and basin-hopping restarts, selected from CPU affinity and available/cgroup memory. Values below `1` force all visible CPUs. |
 | `--splitter_beam_width` | auto | Wide beam for small inputs, narrower beam for medium inputs, and randomized splitting for very large interiors. |
 | `--route_candidate_plans` | auto | `1` for one agent; bounded by input size for multi-agent route comparison. |
 | `--max_field_attempts` | auto | Per-candidate retry budget. It prevents one impossible field tree from keeping a worker busy indefinitely. |
@@ -402,10 +404,12 @@ documentation for API setup and quotas.
 
 1. Maxfield seeds retained Intel links and rejects crossing candidates. Dense
    closed Intel meshes use constrained incremental continuation. Positive
-   flips first reach a local AP maximum; deterministic basin hopping then
-   permits temporary neutral/negative flips to search higher-Field topologies
-   without changing retained links or total Link count. Other inputs generate
-   compatible exterior triangulations and recursively split their interiors.
+   flips first reach a local AP maximum; independently seeded basin-hopping
+   restarts are then distributed across the configured worker processes and
+   may make temporary neutral/negative flips to search higher-Field topologies
+   without changing retained links or total Link count. Other inputs distribute
+   independently seeded exterior/interior field candidates across the same
+   worker pool.
 2. A bounded beam/retry search keeps promising splitters based on portal degree,
    execution pressure, and child-triangle balance. Randomized construction
    remains a fallback; Portal-key inventory is not an optimization input.
@@ -422,8 +426,30 @@ documentation for API setup and quotas.
 8. The final schedule is replayed to validate dependencies, fields, and the
    implemented link-under-field rule.
 
+### AP upper bound and reported gap
+
+For `N` Portals, `H` convex-hull Portals, `E0` existing Links, and `F0`
+existing Fields, Maxfield computes these necessary ceilings:
+
+```text
+maximum total Links      = 3N - H - 3
+maximum new Links        = min(3N - H - 3 - E0,
+                               remaining outbound capacity)
+maximum total triangles  = 3N - 8
+maximum new Fields       = min(3N - 8 - F0, 2 * maximum new Links)
+AP upper bound           = 1750 * new Portals
+                         + 313  * maximum new Links
+                         + 1250 * maximum new Fields
+```
+
+The reported AP gap is `upper bound - current AP`, so it is the **largest possible**
+distance to the true optimum, not a claim that the ceiling is attainable.
+A zero gap proves maximum AP under the modeled rules; a nonzero gap leaves the
+true optimum somewhere between the current result and the upper bound.
+
 This search is bounded rather than exhaustive and does not claim global
-optimality. Increasing `--topology_search_runtime` for dense continuation, or
+optimality unless the reported upper-bound gap is zero. Increasing
+`--topology_search_runtime` for dense continuation, or
 increasing `--num_field_iterations`, `--max_field_attempts`,
 `--splitter_beam_width`, route budgets, or the number of route candidates for
 other plans can improve results at the cost of runtime.

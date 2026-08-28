@@ -49,8 +49,9 @@ def build_parser():
               'tuned from input size and available resources.'))
     parser.add_argument(
         '-c', '--num_cpus', type=int, default=None,
-        help=('The number of CPUs used to generate '
-              'field plans. By default this is resource-aware; '
+        help=('The number of CPUs used for independent field candidates '
+              'and topology basin-hopping restarts. By default this is '
+              'resource-aware; '
               'values below 1 force all available CPUs.'))
     parser.add_argument(
         '--splitter_beam_width', type=int, default=None,

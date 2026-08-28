@@ -3,6 +3,7 @@
 """Topology and execution-order optimization for existing-Link plans."""
 
 import math
+import multiprocessing as mp
 import random
 import time
 
@@ -223,46 +224,35 @@ def improve_topology(num_portals, retained_edges, planned_edges,
     }
 
 
-def explore_topologies(num_portals, retained_edges, planned_edges,
-                       portals_gno, portals_dists, initial_triangles=None,
-                       restarts=None, steps=None, candidate_limit=24,
-                       seed_offset=0, deadline=None,
-                       minimum_score=None):
-    """Return high-Field triangulations reached through basin hopping.
-
-    Greedy positive flips stop at the first local maximum. This deterministic
-    seeded search also permits neutral and occasional negative flips, then
-    records schedulable states whenever they exceed the starting triangle
-    count. It is bounded for predictable runtime and returns candidates in
-    descending AP order for full gameplay validation by the Generator.
-    """
-    retained_edges = set(retained_edges)
-    starting_edges = retained_edges | set(planned_edges)
-    starting_score = len(triangle_set(num_portals, starting_edges))
-    if initial_triangles is None:
-        initial_triangles = starting_score
-    if restarts is None:
-        restarts = min(7, max(3, num_portals // 24 + 2))
-    if steps is None:
-        steps = min(360, max(90, num_portals * 3))
-    if candidate_limit < 1 or restarts < 1 or steps < 1:
-        return []
-
-    # Avoid Python's randomized hash so identical input always explores the
-    # same topology sequence on every platform and worker process.
+def _basin_seed(num_portals, starting_edges, seed_offset, restart):
+    """Return a stable independent seed for one basin-hopping restart."""
     seed = num_portals * 1000003 + int(seed_offset)
     for portal1, portal2 in sorted(starting_edges):
         seed = (seed * 1000003 + portal1 * 1009 + portal2) & 0xffffffff
-    rng = random.Random(seed)
+    return (seed + (int(restart) + 1) * 2654435761) & 0xffffffff
 
+
+def _explore_topology_restart(arguments):
+    """Run one independent basin-hopping restart in a worker process."""
+    (num_portals, retained_edges, starting_edges,
+     portals_gno, portals_dists, initial_triangles,
+     steps, candidate_limit, seed_offset, restart,
+     deadline, minimum_score, maximum_score) = arguments
+    if deadline is not None and time.monotonic() >= deadline:
+        return []
+
+    retained_edges = set(retained_edges)
+    starting_edges = set(starting_edges)
+    starting_score = len(triangle_set(num_portals, starting_edges))
+    threshold = (starting_score + 1 if minimum_score is None
+                 else int(minimum_score))
+    random_seed = _basin_seed(
+        num_portals, starting_edges, seed_offset, restart)
+    rng = random.Random(random_seed)
     records = {}
     records_per_score = {}
-    best_edges = set(starting_edges)
-    best_score = starting_score
 
-    def remember(edges, score, restart, step):
-        threshold = (starting_score + 1 if minimum_score is None
-                     else int(minimum_score))
+    def remember(edges, score, step):
         if score < threshold:
             return
         if records_per_score.get(score, 0) >= 2:
@@ -285,56 +275,48 @@ def explore_topologies(num_portals, retained_edges, planned_edges,
             'restart': restart,
             'step': step,
             'seed_offset': int(seed_offset),
+            'random_seed': random_seed,
         }
         records_per_score[score] = records_per_score.get(score, 0) + 1
 
-    for restart in range(restarts):
+    edges = set(starting_edges)
+    score = starting_score
+    visited = {frozenset(edges)}
+    for step in range(steps):
         if deadline is not None and time.monotonic() >= deadline:
             break
-        # Early restarts explore independent exits from the greedy local
-        # maximum. Later ones intensify around the strongest basin found.
-        edges = set(starting_edges if restart < (restarts + 1) // 2
-                    else best_edges)
-        score = len(triangle_set(num_portals, edges))
-        visited = {frozenset(edges)}
+        candidates = _flip_candidates(
+            num_portals, retained_edges, edges,
+            portals_gno, portals_dists)
+        if not candidates:
+            break
 
-        for step in range(steps):
-            if deadline is not None and time.monotonic() >= deadline:
-                break
-            candidates = _flip_candidates(
-                num_portals, retained_edges, edges,
-                portals_gno, portals_dists)
-            if not candidates:
-                break
+        if rng.random() < 0.72:
+            ranked = sorted(
+                candidates,
+                key=lambda item: (-item[0], item[1], item[2], item[3]))
+            pool = ranked[:max(6, len(ranked) // 5)]
+            candidate = rng.choice(pool)
+        else:
+            candidate = rng.choice(candidates)
+        delta, old_link, new_link, _ = candidate
 
-            if rng.random() < 0.72:
-                ranked = sorted(
-                    candidates,
-                    key=lambda item: (-item[0], item[1], item[2], item[3]))
-                pool = ranked[:max(6, len(ranked) // 5)]
-                candidate = rng.choice(pool)
-            else:
-                candidate = rng.choice(candidates)
-            delta, old_link, new_link, _ = candidate
+        temperature = max(
+            0.18, 1.6 * (1.0 - step / float(steps)))
+        if (delta < 0 and
+                rng.random() >= math.exp(delta / temperature)):
+            continue
 
-            temperature = max(
-                0.18, 1.6 * (1.0 - step / float(steps)))
-            if (delta < 0 and
-                    rng.random() >= math.exp(delta / temperature)):
-                continue
-
-            trial_edges = (edges - {old_link}) | {new_link}
-            identity = frozenset(trial_edges)
-            if identity in visited:
-                continue
-            visited.add(identity)
-            edges = trial_edges
-            score += delta
-
-            if score > best_score:
-                best_score = score
-                best_edges = set(edges)
-            remember(edges, score, restart, step)
+        trial_edges = (edges - {old_link}) | {new_link}
+        identity = frozenset(trial_edges)
+        if identity in visited:
+            continue
+        visited.add(identity)
+        edges = trial_edges
+        score += delta
+        remember(edges, score, step)
+        if maximum_score is not None and score >= maximum_score:
+            break
 
     ranked_records = sorted(
         records.items(),
@@ -344,6 +326,78 @@ def explore_topologies(num_portals, retained_edges, planned_edges,
     return [
         (set(identity) - retained_edges, diagnostics)
         for identity, diagnostics in ranked_records[:candidate_limit]]
+
+
+def explore_topologies(num_portals, retained_edges, planned_edges,
+                       portals_gno, portals_dists, initial_triangles=None,
+                       restarts=None, steps=None, candidate_limit=24,
+                       seed_offset=0, deadline=None,
+                       minimum_score=None, maximum_score=None,
+                       num_workers=1):
+    """Return high-Field triangulations reached through basin hopping.
+
+    Greedy positive flips stop at the first local maximum. This deterministic
+    seeded search also permits neutral and occasional negative flips, then
+    records schedulable states whenever they exceed the starting triangle
+    count. It is bounded for predictable runtime and returns candidates in
+    descending AP order for full gameplay validation by the Generator.
+    """
+    retained_edges = set(retained_edges)
+    starting_edges = retained_edges | set(planned_edges)
+    starting_score = len(triangle_set(num_portals, starting_edges))
+    if initial_triangles is None:
+        initial_triangles = starting_score
+    if restarts is None:
+        restarts = min(7, max(3, num_portals // 24 + 2))
+    if steps is None:
+        steps = min(360, max(90, num_portals * 3))
+    if candidate_limit < 1 or restarts < 1 or steps < 1:
+        return []
+    if deadline is not None and time.monotonic() >= deadline:
+        return []
+
+    workers = max(1, min(int(num_workers or 1), restarts))
+    # Daemonic Pool workers cannot create children. This guard keeps the
+    # function safe when embedded in another multiprocessing application.
+    if mp.current_process().daemon:
+        workers = 1
+    jobs = [(
+        num_portals, retained_edges, starting_edges,
+        portals_gno, portals_dists, initial_triangles,
+        steps, candidate_limit, seed_offset, restart,
+        deadline, minimum_score, maximum_score)
+        for restart in range(restarts)]
+
+    if workers > 1:
+        with mp.Pool(workers) as process_pool:
+            batches = process_pool.map(
+                _explore_topology_restart, jobs, chunksize=1)
+    else:
+        batches = [_explore_topology_restart(job) for job in jobs]
+
+    # Merge worker output deterministically. Keep the original global limit
+    # of two diverse candidates at each score, independent of completion
+    # order in the process pool.
+    ranked = sorted(
+        [candidate for batch in batches for candidate in batch],
+        key=lambda item: (
+            -item[1]['final_triangles'],
+            tuple(sorted(item[0])),
+            item[1]['restart']))
+    selected = []
+    identities = set()
+    records_per_score = {}
+    for planned, diagnostics in ranked:
+        identity = frozenset(planned)
+        score = diagnostics['final_triangles']
+        if identity in identities or records_per_score.get(score, 0) >= 2:
+            continue
+        identities.add(identity)
+        records_per_score[score] = records_per_score.get(score, 0) + 1
+        selected.append((set(planned), diagnostics))
+        if len(selected) == candidate_limit:
+            break
+    return selected
 
 
 def _field_blockers(graph, portals_dists):

@@ -5,7 +5,9 @@ from unittest.mock import patch
 import networkx as nx
 import numpy as np
 
-from maxfield.plan import Plan, _result_priority, _select_route_candidates
+from maxfield.generator import _field_candidate_seed
+from maxfield.plan import (Plan, _result_priority, _select_route_candidates,
+                           _select_executable_route_candidates)
 
 
 def make_result(ap, max_keys, length, ordered_links):
@@ -21,6 +23,13 @@ def make_result(ap, max_keys, length, ordered_links):
 
 
 class PlanPriorityTests(unittest.TestCase):
+    def test_field_candidate_indices_have_distinct_reproducible_seeds(self):
+        first = _field_candidate_seed(0, 22, 9)
+        second = _field_candidate_seed(1, 22, 9)
+
+        self.assertNotEqual(first, second)
+        self.assertEqual(first, _field_candidate_seed(0, 22, 9))
+
     def test_equal_ap_ignores_keys_and_prefers_distance(self):
         short_but_key_heavy = SimpleNamespace(
             ap=1000, max_keys=5, length=100)
@@ -67,6 +76,51 @@ class PlanPriorityTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, 'no valid plans'):
             _select_route_candidates([failed], 3)
+
+    def test_executable_shortlist_falls_back_to_lower_ap_tier(self):
+        invalid_high_ap = make_result(1000, 3, 100, [(0, 1)])
+        executable_lower_ap = make_result(900, 3, 200, [(1, 0)])
+        invalid_high_ap.reject_route = True
+
+        class FakeRouter:
+            def __init__(self, graph, portals_dists, num_agents=1):
+                self.graph = graph
+
+            def route_agents(self):
+                if getattr(self.graph, 'reject_route', False):
+                    raise ValueError('Link closes too many Fields')
+                return []
+
+        with patch('maxfield.plan.Router', FakeRouter):
+            selected = _select_executable_route_candidates(
+                [executable_lower_ap, invalid_high_ap], 1,
+                np.zeros((2, 2), dtype=int))
+
+        self.assertEqual(selected, [executable_lower_ap])
+        self.assertEqual(
+            invalid_high_ap.validation_error,
+            'Link closes too many Fields')
+
+    def test_invalid_duplicate_does_not_hide_executable_candidate(self):
+        invalid = make_result(1000, 3, 100, [(0, 1)])
+        executable = make_result(1000, 3, 110, [(0, 1)])
+        invalid.reject_route = True
+
+        class FakeRouter:
+            def __init__(self, graph, portals_dists, num_agents=1):
+                self.graph = graph
+
+            def route_agents(self):
+                if getattr(self.graph, 'reject_route', False):
+                    raise ValueError('invalid generated metadata')
+                return []
+
+        with patch('maxfield.plan.Router', FakeRouter):
+            selected = _select_executable_route_candidates(
+                [invalid, executable], 1,
+                np.zeros((2, 2), dtype=int))
+
+        self.assertEqual(selected, [executable])
 
     def test_actual_multi_agent_time_selects_final_graph(self):
         shorter_walk = make_result(1000, 3, 100, [(0, 1)])

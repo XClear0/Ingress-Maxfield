@@ -41,11 +41,13 @@ def _report_search_configuration(plan, settings, interior_count,
         print("Planner selection: constrained existing-Link continuation "
               "(dense closed mesh detected).")
         print("Legacy field-search parameters --num_field_iterations, "
-              "--num_cpus, --splitter_beam_width, and "
-              "--max_field_attempts are bypassed for this plan.")
+              "--splitter_beam_width, and --max_field_attempts are "
+              "bypassed for this plan.")
         print("Adaptive multi-seed AP topology budget: {0} seconds "
+              "across up to {1} parallel restart worker(s) "
               "(deadline-driven).".
-              format(settings['topology_search_runtime']))
+              format(settings['topology_search_runtime'],
+                     settings['num_cpus']))
         print()
         return
     if not auto_search:
