@@ -250,7 +250,7 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
              splitter_beam_width=None, route_candidate_plans=None,
              max_field_attempts=None, topology_search_runtime=None,
              map_provider='auto',
-             amap_api_key=None):
+             amap_api_key=None, prefer_key_portal=None):
     """
     Given a portal list file, determine a linking and fielding strategy that
     maximizes generated Fields/AP and minimizes actual operation completion
@@ -261,6 +261,9 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         The filename containing the properly-formatted portal list.
       num_agents :: integer
         The number of agents in this fielding operation
+      prefer_key_portal :: integer or None
+        Zero-based Portal ID whose keys should be used as much as possible
+        among equal-AP executable candidates, before comparing routes.
       num_field_iterations :: integer
         The number of field-plan candidates to generate before choosing
         the best. None selects a resource-aware default.
@@ -331,7 +334,7 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     #
     plan = Plan(
         portals, num_agents=num_agents, verbose=verbose,
-        existing_links=existing_links)
+        existing_links=existing_links, prefer_key_portal=prefer_key_portal)
     if plan.prefer_continuation_planner:
         auto_search = topology_search_runtime is None
     else:

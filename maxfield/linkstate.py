@@ -34,3 +34,11 @@ def planned_in_degree(graph, portal):
         1 for origin, target in graph.in_edges(portal)
         if not is_existing_link(graph, (origin, target)))
 
+
+def preferred_key_count(graph):
+    """Count new links consuming the explicitly preferred Portal's key."""
+    portal = getattr(graph, 'graph', {}).get('prefer_key_portal')
+    if portal is None:
+        return 0
+    return planned_in_degree(graph, portal)
+

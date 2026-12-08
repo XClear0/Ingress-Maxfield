@@ -24,7 +24,8 @@ generates a complete operation plan:
 Plans are selected in this order:
 
 1. maximize generated Fields and total AP;
-2. minimize walking distance for one agent, or actual completion time for a
+2. maximize use of the chosen Portal's keys when `--prefer_key_portal` is set;
+3. minimize walking distance for one agent, or actual completion time for a
    multi-agent operation.
 
 Field generation is partly randomized. Repeated runs can produce different
@@ -36,8 +37,8 @@ link geometries or routes with the same AP.
   basin-hopping restarts, and independently seeded randomized candidates.
 - **Mathematical AP ceiling** reporting the current score, a safe planar upper
   bound, and the maximum possible remaining AP gap.
-- **Constraint-only link orientation** that ignores key inventory while
-  respecting outbound-link limits and link-under-field legality.
+- **Optional Portal-key preference** that increases one Portal's key usage
+  among equal-AP executable candidates, subject to outbound and field rules.
 - **Root-anchor trials** that expose non-reversible jet-link constraints before
   committing to a field tree.
 - **Implemented link-under-field handling**: an outbound link strictly shorter than
@@ -174,6 +175,7 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | Option | Default | Purpose |
 | --- | ---: | --- |
 | `-n`, `--num_agents` | `1` | Number of cooperating agents. |
+| `--prefer_key_portal ID` | off | Prefer using this zero-based Portal ID's keys among executable equal-AP candidates. |
 | `--num_field_iterations` | auto | Candidate count selected from interior-portal count and effective workers. Explicitly increase it for a longer final-quality search. |
 | `-c`, `--num_cpus` | auto | Workers for independently seeded field candidates and basin-hopping restarts, selected from CPU affinity and available/cgroup memory. Values below `1` force all visible CPUs. |
 | `--splitter_beam_width` | auto | Wide beam for small inputs, narrower beam for medium inputs, and randomized splitting for very large interiors. |
@@ -189,6 +191,21 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | `-r`, `--res_colors` | off | Use the Resistance color scheme instead of Enlightened. |
 | `--output_csv` | off | Write supported outputs in CSV as well as text. |
 | `-v`, `--verbose` | off | Print progress and timing information. |
+
+### Prefer using one Portal's keys
+
+Add `--prefer_key_portal 12` to prefer consuming Portal `#12`'s keys. IDs start
+at `0` and match the map and key-preparation list. A Link `A -> #12` consumes
+one `#12` key. Maxfield optimizes reversible directions, validates the resulting
+schedule, and ranks equal-AP executable candidates by this key usage before
+comparing routes. Existing Links stay fixed and consume no additional keys.
+
+The preference applies to searched candidates and does not prove globally
+maximum key usage. Inventory quantities remain reporting inputs, not usage
+limits. The final console output and `key_preparation.txt` report the preferred
+Portal's usage. Reaching the AP ceiling no longer stops this optional search
+early, so it can compare key usage within the configured search budget.
+Docker users must rebuild the image to use the new option.
 
 ### Automatic runtime tuning
 
@@ -416,11 +433,12 @@ documentation for API setup and quotas.
 3. Legal root anchors are trial-built so fixed jet-link direction and outbound
    pressure are known before choosing a tree.
 4. Reversible links are oriented with an exact network-flow feasibility solve;
-   keys do not affect the selected direction.
+   an optional Portal preference maximizes its key usage while preserving
+   executable AP. Inventory quantities do not affect the selected direction.
 5. Continuation schedules use feasibility lookahead to minimize travel between
    legal Link origins without changing AP, Field count, or dependencies.
-6. Candidates are ranked by AP/Field count first, then walking distance as a
-   shortlist prefilter.
+6. Candidates are ranked by AP/Field count first, optional preferred-key usage
+   second, then walking distance as a shortlist prefilter.
 7. For multi-agent operations, retained equal-AP plans are routed
    within the configured shared budget and compared by actual finish time.
 8. The final schedule is replayed to validate dependencies, fields, and the

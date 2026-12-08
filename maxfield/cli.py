@@ -43,6 +43,11 @@ def build_parser():
         '-n', '--num_agents', type=int, default=1,
         help='The number of agents in the operation.')
     parser.add_argument(
+        '--prefer_key_portal', type=int, default=None, metavar='ID',
+        help=('Prefer consuming keys of this zero-based Portal ID by '
+              'targeting it with new links. AP and execution legality '
+              'take priority; route efficiency breaks remaining ties.'))
+    parser.add_argument(
         '--num_field_iterations', type=int, default=None,
         help=('The number of field-plan candidates to '
               'generate before selecting the best. By default this is '

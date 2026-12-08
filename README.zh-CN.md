@@ -23,7 +23,8 @@
 方案按以下优先级选择：
 
 1. 新建 Field 数和总 AP 最高；
-2. 单 Agent 时步行距离最短，多 Agent 时实际完工时间最早。
+2. 启用 `--prefer_key_portal` 时，尽量增加指定 Portal 的 Key 用量；
+3. 单 Agent 时步行距离最短，多 Agent 时实际完工时间最早。
 
 场型生成包含随机搜索。因此重复运行可能得到 AP 相同、但几何结构或路线不同的方案。
 
@@ -33,7 +34,8 @@
   独立随机种子的场型候选。
 - **数学 AP 上限**：输出当前 AP、安全的平面图理论上界，以及仍可能存在的最大
   AP 差距。
-- **仅约束出链方向**：不读取 Key 库存作为优化目标，只保证出链上限和场内出链合法性。
+- **可选指定 Key 偏好**：同 AP 的可执行候选中优先增加指定 Portal 的 Key 用量，
+  同时满足出链上限与场内出链规则。
 - **根 Anchor 试建**：选定场树前提前暴露不可反转 Jet Link 的方向约束。
 - **实现项目采用的场内出链规则**：严格短于 2,000 米的出链可在所属 Control Field
   建成后执行；更长的 Link 仍保留先于成场的依赖。
@@ -163,6 +165,7 @@ maxfield-plan example/example_portals.txt \
 | 参数 | 默认值 | 作用 |
 | --- | ---: | --- |
 | `-n`, `--num_agents` | `1` | 参与行动的 Agent 数量。 |
+| `--prefer_key_portal ID` | 关闭 | 在同 AP 的可执行候选中，优先消耗指定数字 ID 的 Portal Key。 |
 | `--num_field_iterations` | 自动 | 根据内部 Portal 数量和有效工作进程选择候选数；最终高质量搜索可显式增大。 |
 | `-c`, `--num_cpus` | 自动 | 用于独立随机场型候选和盆地跳跃 restart 的进程数；根据 CPU 亲和性和可用/cgroup 内存选择，小于 `1` 时强制使用全部可见 CPU。 |
 | `--splitter_beam_width` | 自动 | 小输入使用宽束搜索，中等输入收窄，大量内部 Portal 时使用随机分割。 |
@@ -178,6 +181,28 @@ maxfield-plan example/example_portals.txt \
 | `-r`, `--res_colors` | 关闭 | 使用 Resistance 配色；默认使用 Enlightened 配色。 |
 | `--output_csv` | 关闭 | 在文本文件之外，为支持的结果生成 CSV。 |
 | `-v`, `--verbose` | 关闭 | 输出进度和耗时信息。 |
+
+### 优先消耗指定 Portal 的 Key
+
+例如已有较多 Portal `#12` 的 Key，可以运行
+
+```powershell
+docker run --rm `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/input/shu.txt `
+  --prefer_key_portal 12 `
+  --outdir /workspace/output `
+  --output_csv
+```
+
+ID 从 `0` 开始，与地图和 Key 清单中的编号一致。`A → #12` 消耗一把 `#12` 的
+Key，因此该选项会在合法方向中增加连向它的新 Link，并在同 AP 的可执行候选中优先
+选择用量更多的方案，最后再比较路线。既有 Link 的方向固定，也不计入新增 Key 用量。
+
+该偏好适用于搜索到的候选，不保证全局最大 Key 用量。库存数量仍用于生成备 Key
+清单，不构成使用上限。运行结束会输出实际用量，`key_preparation.txt` 也会注明该
+偏好。启用后，达到 AP 理论上限仍会继续比较配置预算内的候选，以寻找更多指定 Key
+的用法。Docker 用户需重新构建镜像以使用新增参数。
 
 ### 自动运行时调参
 
@@ -377,10 +402,11 @@ AP、Key、距离、Link 合法性或路线计算。
 2. 有界束搜索和重试预算依据 Portal 度数、执行压力和子三角形平衡度保留较优分割；
    随机构造仍作为回退，Key 库存不参与优化。
 3. 试建所有合法根 Anchor，在选定场树前评估固定 Jet Link 方向和出链压力。
-4. 使用精确网络流求可反转 Link 的合法方向；Key 不影响方向选择。
+4. 使用精确网络流求可反转 Link 的合法方向；可选的 Portal 偏好会增加其 Key
+   用量并验证排程，Key 库存数量不参与方向选择。
 5. 续规划排程使用可行性前瞻，在不改变 AP、Field 数和依赖的前提下降低合法
    Link 起点之间的行走距离。
-6. 首先按 Field/AP 排名，再用步行距离做候选预筛。
+6. 首先按 Field/AP 排名，其次比较可选的指定 Key 用量，再用步行距离做候选预筛。
 7. 多 Agent 模式会在共享预算内，对保留的同 AP 方案进行实际路由，按
    最终完工时间选择。
 8. 最后重放整套排程，验证依赖、成场结果和项目实现的场内出链规则。

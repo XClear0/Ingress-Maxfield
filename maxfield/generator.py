@@ -38,7 +38,7 @@ from .continuation import (continuous_order, edge_sets,
                            schedule_topology)
 from .direction import DirectionError, optimize_link_directions
 from .linkstate import (existing_links, planned_in_degree,
-                        planned_links)
+                        planned_links, preferred_key_count)
 from .reorder import reorder_links_origin
 from .reorder import reorder_links_depends
 from .reorder import get_path_length
@@ -175,6 +175,7 @@ class Generator:
                 len(self.plan.graph.nodes), len(self.plan.existing_links))
         topology_search_runtime = max(0, int(topology_search_runtime))
         topology_workers = max(1, int(num_cpus or 1))
+        preferred = self.plan.graph.graph.get('prefer_key_portal')
         hard_deadline = search_started + topology_search_runtime
         validation_reserve = (
             min(
@@ -237,7 +238,7 @@ class Generator:
                   "worker(s).".format(topology_workers))
 
         while (topology_search_runtime and
-               best_score < field_score_upper and
+               (best_score < field_score_upper or preferred is not None) and
                time.monotonic() < search_deadline):
             ranked_archive = sorted(
                 archive.values(),
@@ -284,9 +285,10 @@ class Generator:
                 candidate_limit=32, seed_offset=seed_offset,
                 deadline=search_deadline,
                 minimum_score=max(
-                    topology['final_triangles'] + 1,
+                    topology['final_triangles'] + int(preferred is None),
                     best_score - 3),
-                maximum_score=field_score_upper,
+                maximum_score=(field_score_upper if preferred is None
+                               else None),
                 num_workers=topology_workers)
             wave_elapsed = max(0.001, time.monotonic()-wave_started)
             used_restarts = (restarts if restarts is not None else
@@ -367,18 +369,32 @@ class Generator:
              for identity, diagnostics in unique_attempts.items()],
             key=lambda item: (
                 -item[1]['final_triangles'],
+                -sum(preferred in link for link in item[0]),
                 tuple(sorted(item[0]))))
 
         attempted = set()
+        best_graph = None
         for planned_edges, diagnostics in attempts:
             if (topology_search_runtime and
                     time.monotonic() >= hard_deadline):
+                break
+            if (best_graph is not None and diagnostics['final_triangles'] <
+                    best_graph.num_fields + best_graph.num_existing_fields):
                 break
             attempted.add(frozenset(planned_edges))
             graph = self._build_continuation_candidate(
                 retained_edges, planned_edges, diagnostics)
             if graph is not None:
-                return graph
+                if preferred is None:
+                    return graph
+                if (best_graph is None or
+                        (graph.ap, preferred_key_count(graph), -graph.length) >
+                        (best_graph.ap, preferred_key_count(best_graph),
+                         -best_graph.length)):
+                    best_graph = graph
+
+        if best_graph is not None:
+            return best_graph
 
         # Always retain a deterministic executable fallback, even when the
         # AP search consumed its full budget while higher candidates failed
@@ -501,8 +517,7 @@ class Generator:
             reorder_links_origin(graph)
         #
         # Optimize all reversible link directions. This preserves the
-        # undirected field geometry and AP while minimizing the largest
-        # key shortage, subject to outbound-link limits.
+        # undirected field geometry and AP while satisfying outbound limits.
         #
         try:
             graph.direction_optimization = optimize_link_directions(graph)
@@ -560,4 +575,42 @@ class Generator:
         graph.ap_links = _AP_PER_LINK * graph.num_links
         graph.ap_fields = _AP_PER_FIELD * graph.num_fields
         graph.ap = graph.ap_portals + graph.ap_links + graph.ap_fields
-        return graph
+        return self._prefer_portal_keys(graph)
+
+    def _prefer_portal_keys(self, graph):
+        """Keep a preferred orientation only after replaying a legal route."""
+        preferred = graph.graph.get('prefer_key_portal')
+        if preferred is None:
+            return graph
+
+        candidate = copy.deepcopy(graph)
+        candidate.direction_optimization = optimize_link_directions(
+            candidate, prefer_key_portal=preferred)
+        if preferred_key_count(candidate) <= preferred_key_count(graph):
+            return graph
+
+        from .router import Router
+        reset(candidate, self.plan.portals_dists)
+        try:
+            Router(candidate, self.plan.portals_dists, num_agents=1).route_agents()
+        except ValueError:
+            # Reversing long links can introduce new field-order dependencies.
+            # Try a field-aware schedule, retaining the original if it fails.
+            order = continuous_order(candidate, self.plan.portals_dists)
+            if order is None:
+                return graph
+            for index, link in enumerate(order):
+                candidate.edges[link]['order'] = index
+            candidate.link_order = list(order)
+            reset(candidate, self.plan.portals_dists)
+            try:
+                Router(candidate, self.plan.portals_dists,
+                       num_agents=1).route_agents()
+            except ValueError:
+                return graph
+
+        candidate.length = get_path_length(candidate, self.plan.portals_dists)
+        candidate.max_keys = max(
+            planned_in_degree(candidate, portal) - data['keys']
+            for portal, data in enumerate(self.plan.portals))
+        return candidate

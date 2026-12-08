@@ -38,7 +38,7 @@ from pygifsicle import optimize
 
 from . import geometry, maps
 from .linkstate import (existing_links, ordered_planned_links,
-                        planned_in_degree)
+                        planned_in_degree, preferred_key_count)
 
 # AP gained for various actions
 _AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
@@ -220,6 +220,10 @@ class Results:
             fout_csv = open(fname_csv, 'w')
         with open(fname, 'w') as fout:
             fout.write('Key Preparation: sorted by portal number\n\n')
+            preferred = self.plan.graph.graph.get('prefer_key_portal')
+            if preferred is not None:
+                fout.write('Preferred key Portal #{0}: {1} keys used\n\n'.
+                           format(preferred, preferred_key_count(self.plan.graph)))
             fout.write('Needed = total keys required\n')
             fout.write('Have = keys in inventory\n')
             fout.write('Remaining = keys necessary to farm\n')

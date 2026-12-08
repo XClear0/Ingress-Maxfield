@@ -34,7 +34,7 @@ from . import geometry
 from .bounds import theoretical_ap_upper_bound
 from .field import Field
 from .generator import Generator, reset
-from .linkstate import ordered_planned_links
+from .linkstate import ordered_planned_links, preferred_key_count
 from .router import Router
 
 # AP gained for various actions
@@ -44,8 +44,8 @@ _AP_PER_FIELD = 1250
 
 
 def _result_priority(result):
-    """Rank plans strictly by AP, then single-agent distance."""
-    return (-result.ap, result.length)
+    """Rank by AP, optional preferred-key use, then walking distance."""
+    return (-result.ap, -preferred_key_count(result), result.length)
 
 
 def _graph_route_signature(graph):
@@ -61,9 +61,11 @@ def _select_route_candidates(results, limit):
     if not results:
         raise ValueError("Field generation produced no valid plans")
 
-    best_ap = max(result.ap for result in results)
+    best_score = max((result.ap, preferred_key_count(result))
+                     for result in results)
     eligible = sorted(
-        [result for result in results if result.ap == best_ap],
+        [result for result in results
+         if (result.ap, preferred_key_count(result)) == best_score],
         key=lambda result: result.length)
 
     selected = []
@@ -86,6 +88,7 @@ def _select_executable_route_candidates(results, limit, portals_dists):
     stored Link order violates a runtime rule (for example, one Link closing
     more than two Fields).  Validate candidates one AP tier at a time so an
     invalid high-AP result cannot discard a lower-AP executable fallback.
+    Within each AP tier, prefer explicit key usage before route efficiency.
     """
     if limit < 1:
         raise ValueError("route_candidate_plans must be at least 1")
@@ -94,9 +97,12 @@ def _select_executable_route_candidates(results, limit, portals_dists):
         raise ValueError("Field generation produced no valid plans")
 
     validation_errors = []
-    for ap in sorted({result.ap for result in generated}, reverse=True):
+    tiers = sorted({(result.ap, preferred_key_count(result))
+                    for result in generated}, reverse=True)
+    for ap, key_count in tiers:
         eligible = sorted(
-            [result for result in generated if result.ap == ap],
+            [result for result in generated
+             if (result.ap, preferred_key_count(result)) == (ap, key_count)],
             key=lambda result: result.length)
         selected = []
         signatures = set()
@@ -129,6 +135,10 @@ def _executable_upper_bound_signature(result, ap_upper_bound,
     """Return a route signature only when a result reaches a valid bound."""
     if result.ap != ap_upper_bound:
         return None
+    # The AP bound does not bound preferred-key usage. Keep searching the
+    # configured candidates when this secondary objective is enabled.
+    if result.graph.get('prefer_key_portal') is not None:
+        return None
     try:
         Router(result, portals_dists, num_agents=1).route_agents()
     except ValueError as error:
@@ -143,7 +153,7 @@ class Plan:
     plan.
     """
     def __init__(self, portals, num_agents=1, verbose=False,
-                 existing_links=None):
+                 existing_links=None, prefer_key_portal=None):
         """
         Initialize a new Plan object.
 
@@ -162,9 +172,18 @@ class Plan:
             If True, print information along the way
           existing_links :: list of (origin, destination) tuples
             Directed links which already exist and must remain in Intel.
+          prefer_key_portal :: integer or None
+            Zero-based Portal ID preferred as a new Link destination.
 
         Returns: a new Planner object
         """
+        if prefer_key_portal is not None:
+            if (isinstance(prefer_key_portal, bool) or
+                    not isinstance(prefer_key_portal, (int, np.integer)) or
+                    not 0 <= prefer_key_portal < len(portals)):
+                raise ValueError(
+                    "prefer_key_portal must be a Portal ID between 0 and {0}.".
+                    format(len(portals) - 1))
         self.portals = portals
         self.existing_links = list(existing_links or [])
         self.num_agents = num_agents
@@ -217,6 +236,8 @@ class Plan:
         # Initialize graph
         #
         self.graph = nx.DiGraph()
+        if prefer_key_portal is not None:
+            self.graph.graph['prefer_key_portal'] = int(prefer_key_portal)
         self.graph.graph['portals_gno'] = self.portals_gno
         self.graph.graph['portals_dists'] = self.portals_dists
         self.graph.link_order = []
@@ -632,6 +653,8 @@ class Plan:
         best = min(
             routed_candidates,
             key=lambda result: (
+                -result['graph'].ap,
+                -preferred_key_count(result['graph']),
                 result['build_time'], result['graph'].length,
                 result['index']))
         self.graph = best['graph']
@@ -661,3 +684,8 @@ class Plan:
         #
         self.assignments = assignments
         self.route_candidates = [self.graph]
+        preferred = self.graph.graph.get('prefer_key_portal')
+        if preferred is not None:
+            print("Preferred key Portal #{0} ({1}): {2} keys used by new Links.".
+                  format(preferred, self.portals[preferred]['name'],
+                         preferred_key_count(self.graph)))

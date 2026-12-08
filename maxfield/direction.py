@@ -72,8 +72,9 @@ def _direction_state(graph):
     }
 
 
-def _solve_orientation(graph, state, prefer_current=False):
-    """Find a legal orientation without using Portal-key inventory."""
+def _solve_orientation(graph, state, prefer_current=False,
+                       prefer_key_portal=None):
+    """Find a legal orientation with an optional target-Portal preference."""
     reversible = state['reversible']
     num_reversible = len(reversible)
     if not reversible:
@@ -87,15 +88,17 @@ def _solve_orientation(graph, state, prefer_current=False):
         edge_node = ('edge', index)
         flow_graph.add_node(edge_node, demand=-1)
         # Sending the unit of flow to a portal means that portal is the
-        # target of this link. In the final solve, prefer the current
-        # direction when all primary objectives are tied.
-        if can_originate_link(graph, target, origin):
+        # target of this link. One preferred key outweighs reversing every
+        # reversible link, so direction stability is only a tie-breaker.
+        for chosen_target, chosen_origin in ((origin, target), (target, origin)):
+            if not can_originate_link(graph, chosen_origin, chosen_target):
+                continue
+            cost = int(prefer_current and chosen_target != target)
+            if (prefer_key_portal is not None and
+                    chosen_target != prefer_key_portal):
+                cost += num_reversible + 1
             flow_graph.add_edge(
-                edge_node, ('portal', origin), capacity=1,
-                weight=1 if prefer_current else 0)
-        if can_originate_link(graph, origin, target):
-            flow_graph.add_edge(
-                edge_node, ('portal', target), capacity=1, weight=0)
+                edge_node, ('portal', chosen_target), capacity=1, weight=cost)
 
     for portal in state['portals']:
         minimum = state['minimum_targets'][portal]
@@ -128,18 +131,18 @@ def _solve_orientation(graph, state, prefer_current=False):
     return targets
 
 
-def optimize_link_directions(graph):
-    """Orient reversible links only to satisfy gameplay constraints.
+def optimize_link_directions(graph, prefer_key_portal=None):
+    """Orient reversible links subject to gameplay constraints.
 
-    Portal-key inventory and inbound-key counts are deliberately absent from
-    the objective. Outbound limits and the link-under-field rule are hard
-    constraints. Among feasible solutions, existing directions are retained
-    where possible so link-order and route optimization remain stable.
+    Outbound limits and the link-under-field rule are hard constraints.
+    An optional Portal ID maximizes new links targeting that
+    Portal. Existing directions are retained when the preference is tied.
 
     The field tree, undirected link set, link order, and edge attributes are
-    preserved. Key statistics are returned for reporting only and never
-    influence the selected orientation.
+    preserved. Inventory quantities do not influence the selected orientation.
     """
+    if prefer_key_portal is not None and prefer_key_portal not in graph:
+        raise ValueError("Preferred key Portal must be in the planning graph.")
     state = _direction_state(graph)
     reversible = state['reversible']
     if not reversible:
@@ -157,7 +160,8 @@ def optimize_link_directions(graph):
 
     try:
         targets = _solve_orientation(
-            graph, state, prefer_current=True)
+            graph, state, prefer_current=True,
+            prefer_key_portal=prefer_key_portal)
     except nx.NetworkXUnfeasible as error:
         raise DirectionError(
             "No link orientation satisfies the outbound limits.") from error
