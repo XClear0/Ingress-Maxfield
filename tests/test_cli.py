@@ -10,6 +10,7 @@ class CommandLineTests(unittest.TestCase):
 
         self.assertEqual(args.filename, 'portals.txt')
         self.assertEqual(args.num_agents, 1)
+        self.assertIsNone(args.outdir)
         self.assertIsNone(args.num_field_iterations)
         self.assertIsNone(args.num_cpus)
         self.assertIsNone(args.splitter_beam_width)
@@ -35,6 +36,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertNotIn('input size and available resources. (default: None)',
                          help_text)
         self.assertIn('(default: auto)', help_text)
+        self.assertIn('/workspace/output/<plan name>/', help_text)
 
     @patch('maxfield.cli.maxfield_module.maxfield')
     def test_main_forwards_parsed_arguments(self, run_maxfield):

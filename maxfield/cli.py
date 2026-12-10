@@ -17,6 +17,8 @@ class _AutoDefaultFormatter(argparse.ArgumentDefaultsHelpFormatter):
     }
 
     def _get_help_string(self, action):
+        if action.dest == 'outdir' and action.default is None:
+            return action.help + ' (default: /workspace/output/<plan name>/)'
         if (action.dest in self._AUTO_DESTINATIONS and
                 action.default is None and
                 '%(default)' not in action.help):
@@ -86,9 +88,10 @@ def build_parser():
         help=('Approximate total routing runtime in seconds, divided '
               'among retained field plans.'))
     parser.add_argument(
-        '-o', '--outdir', type=str, default='.',
+        '-o', '--outdir', type=str, default=None,
         help=('The directory where results are '
-              'saved. Created if necessary.'))
+              'saved. Created recursively if necessary.'),
+        metavar='DIRECTORY')
     parser.add_argument(
         '--skip_plots', action='store_true',
         help='Skip generating plots.')

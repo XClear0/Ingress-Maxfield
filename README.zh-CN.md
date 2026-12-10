@@ -60,10 +60,9 @@ Linux 或 macOS：
 
 ```bash
 docker run --rm \
-  -v "$PWD:/app" \
-  maxfield /app/example/example_portals.txt \
+  -v "$PWD:/workspace" \
+  maxfield /workspace/example/example_portals.txt \
   --num_agents 3 \
-  --outdir /app/output \
   --output_csv \
   --verbose
 ```
@@ -72,15 +71,15 @@ PowerShell：
 
 ```powershell
 docker run --rm `
-  -v "${PWD}:/app" `
-  maxfield /app/example/example_portals.txt `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/example/example_portals.txt `
   --num_agents 3 `
-  --outdir /app/output `
   --output_csv `
   --verbose
 ```
 
-结果会写入本地 `output/` 目录。
+结果会写入容器的 `/workspace/output/example_portals/`，通过以上挂载对应本地的
+`output/example_portals/` 目录。
 
 镜像中保存的是构建时的代码副本。拉取或修改 Maxfield 后，需要重新构建镜像再运行：
 
@@ -98,7 +97,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/maxfield-portals.txt `
   --num_agents 1 `
-  --outdir /workspace/output `
   --output_csv `
   --verbose
 ```
@@ -174,7 +172,7 @@ maxfield-plan example/example_portals.txt \
 | `--topology_search_runtime` | 自动 | 密集既有 Link 的 AP 拓扑搜索秒数；自动值为 `2` 至 `1650` 秒，`0` 表示只做正收益贪心翻转。 |
 | `--max_route_solutions` | `1000` | 路由搜索的大致总解数量预算。 |
 | `--max_route_runtime` | `60` | 路由搜索的大致总时间预算，单位为秒。 |
-| `-o`, `--outdir` | `.` | 输出目录。 |
+| `-o`, `--outdir` | `/workspace/output/<规划名>/` | 规划名为输入文件名去掉最后一个扩展名。显式指定时，按完整目录原样使用。 |
 | `--skip_plots` | 关闭 | 跳过全部地图与动画输出。 |
 | `--skip_step_plots` | 自动 | 显式保留静态地图并跳过帧与 GIF；过大的 GIF 默认会自动跳过。 |
 | `--step_plots` | 关闭 | 即使自动内存保护建议跳过，仍强制生成帧与 GIF。 |
@@ -191,7 +189,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/input/shu.txt `
   --prefer_key_portal 12 `
-  --outdir /workspace/output `
   --output_csv
 ```
 
@@ -340,7 +337,6 @@ docker run --rm \
   --num_agents 1 \
   --map_provider amap \
   --amap_api_key "$AMAP_API_KEY" \
-  --outdir /workspace/output \
   --output_csv \
   --verbose
 ```
@@ -356,7 +352,6 @@ docker run --rm `
   --num_agents 1 `
   --map_provider amap `
   --amap_api_key $env:AMAP_API_KEY `
-  --outdir /workspace/output `
   --output_csv `
   --verbose
 ```
@@ -439,6 +434,10 @@ AP 理论上限        = 1750 * 新 Portal 数
 
 ## 输出文件
 
+例如输入 `input/shu.txt` 时，默认输出到 `/workspace/output/shu/`，程序会自动
+创建所需的父目录。可使用 `--outdir 路径` 指定其他完整目录。本地安装也使用相同
+默认路径，可按需覆盖。
+
 | 输出 | 内容 |
 | --- | --- |
 | `key_preparation.txt` / `.csv` | 每个 Portal 所需、现有和缺少的 Key。 |
@@ -446,10 +445,23 @@ AP 理论上限        = 1750 * 新 Portal 数
 | `ownership_preparation.txt` | 行动前必须完整部署的 Portal。 |
 | `agent_assignments.txt` / `.csv` | 全部 Agent 按时间排列的任务总表。 |
 | `agent_N_assignment.txt` | Agent N 的出链任务。 |
+| `drawtools.json` | 可导入 IITC Draw Tools 的新增规划 Link，始终生成。 |
 | `portal_map.png` | 带编号的 Portal 地图。 |
 | `link_map.png` | 最终 Link 和 Field。 |
 | `frames/` | 每个行动步骤对应的一张图片。 |
 | `plan_movie.gif` | 行动方案动画。 |
+
+### 将规划导入 IITC Draw Tools
+
+在 IITC 中打开 Draw Tools 插件的设置，选择导入 `drawtools.json` 文件，或将
+完整 JSON 内容粘贴到导入窗口。每条新增 Link 对应一条折线，端点依次为起点和终点，
+条目按最终 Link 顺序排列。Intel 上已有的 Link 不包含在导出中。
+
+导出使用原始 WGS-84 经纬度，独立于高德地图的 GCJ-02 显示层。即使指定
+`--skip_plots` 或未启用 `--output_csv`，也会生成该文件。Draw Tools 显示几何
+连线，带编号的执行步骤请查看 `agent_assignments.txt` 或 `.csv`。
+
+文件格式参照 [IITC-CE Draw Tools 导入器](https://github.com/IITC-CE/ingress-intel-total-conversion/blob/master/plugins/draw-tools.js)。
 
 [`example/`](example/) 目录提供了完整输入样例和生成结果。
 

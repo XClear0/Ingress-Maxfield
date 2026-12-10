@@ -67,10 +67,9 @@ Linux or macOS:
 
 ```bash
 docker run --rm \
-  -v "$PWD:/app" \
-  maxfield /app/example/example_portals.txt \
+  -v "$PWD:/workspace" \
+  maxfield /workspace/example/example_portals.txt \
   --num_agents 3 \
-  --outdir /app/output \
   --output_csv \
   --verbose
 ```
@@ -79,15 +78,15 @@ PowerShell:
 
 ```powershell
 docker run --rm `
-  -v "${PWD}:/app" `
-  maxfield /app/example/example_portals.txt `
+  -v "${PWD}:/workspace" `
+  maxfield /workspace/example/example_portals.txt `
   --num_agents 3 `
-  --outdir /app/output `
   --output_csv `
   --verbose
 ```
 
-Results are written to the local `output/` directory.
+Results are written to `/workspace/output/example_portals/` in the container,
+which is the local `output/example_portals/` directory with this mount.
 
 The image contains a copy of the source code from build time. After pulling or
 editing Maxfield, rebuild it before running again:
@@ -107,7 +106,6 @@ docker run --rm `
   -v "${PWD}:/workspace" `
   maxfield /workspace/maxfield-portals.txt `
   --num_agents 1 `
-  --outdir /workspace/output `
   --output_csv `
   --verbose
 ```
@@ -184,7 +182,7 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | `--topology_search_runtime` | auto | Seconds for dense existing-Link AP topology search. Auto scales from `2` to `1650` seconds; `0` keeps only greedy positive flips. |
 | `--max_route_solutions` | `1000` | Approximate total route-solution budget. |
 | `--max_route_runtime` | `60` | Approximate total routing runtime budget in seconds. |
-| `-o`, `--outdir` | `.` | Output directory. |
+| `-o`, `--outdir` | `/workspace/output/<plan name>/` | Output directory. The plan name is the input filename without its final extension. An explicit path is used exactly as supplied. |
 | `--skip_plots` | off | Skip all map and animation output. |
 | `--skip_step_plots` | auto | Keep static maps but skip frames and GIF generation explicitly. Large GIFs are skipped automatically. |
 | `--step_plots` | off | Force frames and GIF generation even when automatic memory protection would skip them. |
@@ -362,7 +360,6 @@ docker run --rm \
   --num_agents 1 \
   --map_provider amap \
   --amap_api_key "$AMAP_API_KEY" \
-  --outdir /workspace/output \
   --output_csv \
   --verbose
 ```
@@ -378,7 +375,6 @@ docker run --rm `
   --num_agents 1 `
   --map_provider amap `
   --amap_api_key $env:AMAP_API_KEY `
-  --outdir /workspace/output `
   --output_csv `
   --verbose
 ```
@@ -474,6 +470,10 @@ other plans can improve results at the cost of runtime.
 
 ## Output files
 
+By default, `input/shu.txt` writes to `/workspace/output/shu/`. Parent directories
+are created automatically. Use `--outdir PATH` to choose a different complete
+directory. Local installations use the same default path and may also override it.
+
 | Output | Description |
 | --- | --- |
 | `key_preparation.txt` / `.csv` | Total, held, and missing keys for each portal. |
@@ -481,10 +481,25 @@ other plans can improve results at the cost of runtime.
 | `ownership_preparation.txt` | Portals that must be fully deployed before the operation. |
 | `agent_assignments.txt` / `.csv` | Master chronological assignment list for all agents. |
 | `agent_N_assignment.txt` | Link instructions for agent N. |
+| `drawtools.json` | New planned Links in IITC Draw Tools import format, always generated. |
 | `portal_map.png` | Numbered portal map. |
 | `link_map.png` | Final links and fields. |
 | `frames/` | One image per operation step. |
 | `plan_movie.gif` | Animated operation plan. |
+
+### Import the plan into IITC Draw Tools
+
+Open the Draw Tools plugin's options in IITC and import `drawtools.json` as a
+file, or paste its complete JSON contents into the import dialog. It contains
+one polyline per new Link, with the origin first and destination second. Items
+follow the final Link order. Existing Intel Links are excluded.
+
+Exported coordinates are the original WGS-84 latitude/longitude in degrees,
+independent of the AMap display layer. The JSON is generated even with
+`--skip_plots` and without `--output_csv`. Draw Tools displays the geometry;
+use `agent_assignments.txt` or `.csv` for numbered execution instructions.
+
+The format follows the [IITC-CE Draw Tools importer](https://github.com/IITC-CE/ingress-intel-total-conversion/blob/master/plugins/draw-tools.js).
 
 The [`example/`](example/) directory contains a complete sample input and its
 generated outputs.

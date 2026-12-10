@@ -26,6 +26,7 @@ August 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import os
+import json
 from io import BytesIO
 import numpy as np
 import matplotlib
@@ -86,7 +87,7 @@ class Results:
           results :: a new Results object
         """
         self.plan = plan
-        self.outdir = outdir
+        self.outdir = outdir or '.'
         self.google_api_key = google_api_key
         self.google_api_secret = google_api_secret
         self.amap_api_key = amap_api_key
@@ -115,8 +116,7 @@ class Results:
         #
         # Make sure output directory exists
         #
-        if not os.path.exists(outdir):
-            os.mkdir(outdir)
+        os.makedirs(self.outdir, exist_ok=True)
         #
         # Set color scheme
         #
@@ -477,6 +477,25 @@ class Results:
                 print("File saved to {0}".format(fname))
         if self.verbose:
             print()
+
+    def drawtools(self):
+        """Export new Links as IITC Draw Tools polylines in WGS-84 degrees."""
+        items = []
+        for link in self.ordered_links:
+            items.append({
+                'type': 'polyline',
+                'latLngs': [
+                    {'lat': float(self.plan.portals[portal]['lat']),
+                     'lng': float(self.plan.portals[portal]['lon'])}
+                    for portal in link],
+                'color': matplotlib.colors.to_hex(self.color),
+            })
+        filename = os.path.join(self.outdir, 'drawtools.json')
+        with open(filename, 'w', encoding='utf-8') as output:
+            json.dump(items, output, indent=2, allow_nan=False)
+            output.write('\n')
+        if self.verbose:
+            print("File saved to: {0}".format(filename))
 
     def make_portal_fig(self):
         """

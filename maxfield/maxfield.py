@@ -26,6 +26,7 @@ January 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import time
+from pathlib import Path
 
 from .plan import Plan
 from .results import Results
@@ -244,7 +245,7 @@ def read_portal_file(filename):
 def maxfield(filename, num_agents=1, num_field_iterations=None,
              num_cpus=None, max_route_solutions=1000,
              max_route_runtime=60,
-             outdir='.', skip_plots=False, skip_step_plots=None,
+             outdir=None, skip_plots=False, skip_step_plots=None,
              res_colors=False, google_api_key=None,
              google_api_secret=None, output_csv=False, verbose=False,
              splitter_beam_width=None, route_candidate_plans=None,
@@ -291,8 +292,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         Approximate total routing runtime in seconds, divided among retained
         field plans before selecting the fastest actual route.
       outdir :: string
-        The directory where results are stored. Created if it doesn't
-        exist. Default is current directory.
+        The directory where results are stored. Created recursively if it
+        doesn't exist. None uses /workspace/output/<input filename stem>/.
       skip_plots :: boolean
         If True, don't generate any figures
       skip_step_plots :: boolean
@@ -325,6 +326,8 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     # Read portal file
     #
     portals, existing_links = read_plan_file(filename)
+    if outdir is None:
+        outdir = '/workspace/output/{0}'.format(Path(filename).stem)
     if verbose:
         print("Found {0} portals and {1} existing links in plan file: {2}".
               format(len(portals), len(existing_links), filename))
@@ -407,11 +410,13 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     results.ownership_prep()
     results.agent_key_prep()
     results.agent_assignments()
+    results.drawtools()
     if not skip_plots:
         results.portal_map()
         results.link_map()
         if not skip_step_plots:
             results.step_plots()
+    print("Results saved to: {0}".format(results.outdir))
     end_time = time.time()
     if verbose:
         print("Total maxfield runtime: {0:.1f} seconds".
