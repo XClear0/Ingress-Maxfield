@@ -17,17 +17,12 @@ class CommandLineTests(unittest.TestCase):
         self.assertIsNone(args.route_candidate_plans)
         self.assertIsNone(args.max_field_attempts)
         self.assertIsNone(args.topology_search_runtime)
-        self.assertIsNone(args.skip_step_plots)
-        self.assertEqual(args.map_provider, 'auto')
 
-    def test_step_plot_flags_override_automatic_default(self):
-        forced = build_parser().parse_args(
-            ['portals.txt', '--step_plots'])
-        skipped = build_parser().parse_args(
-            ['portals.txt', '--skip_step_plots'])
-
-        self.assertFalse(forced.skip_step_plots)
-        self.assertTrue(skipped.skip_step_plots)
+    def test_retired_export_options_are_absent(self):
+        help_text = build_parser().format_help()
+        for flag in ('--map_provider', '--amap_api_key', '--google_api_key',
+                     '--skip_plots', '--skip_step_plots', '--step_plots'):
+            self.assertNotIn(flag, help_text)
 
     def test_help_labels_resource_aware_defaults_as_auto(self):
         help_text = build_parser().format_help()
@@ -36,23 +31,23 @@ class CommandLineTests(unittest.TestCase):
         self.assertNotIn('input size and available resources. (default: None)',
                          help_text)
         self.assertIn('(default: auto)', help_text)
-        self.assertIn('/workspace/output/<plan name>/', help_text)
+        self.assertIn('output/<plan name>/', ' '.join(help_text.split()))
 
     @patch('maxfield.cli.maxfield_module.maxfield')
     def test_main_forwards_parsed_arguments(self, run_maxfield):
         main([
             'portals.txt',
             '--num_agents', '3',
-            '--map_provider', 'none',
-            '--skip_plots',
+            '--output_csv',
+            '--res_colors',
         ])
 
         run_maxfield.assert_called_once()
         arguments = run_maxfield.call_args.kwargs
         self.assertEqual(arguments['filename'], 'portals.txt')
         self.assertEqual(arguments['num_agents'], 3)
-        self.assertEqual(arguments['map_provider'], 'none')
-        self.assertTrue(arguments['skip_plots'])
+        self.assertTrue(arguments['output_csv'])
+        self.assertTrue(arguments['res_colors'])
 
 
 if __name__ == '__main__':

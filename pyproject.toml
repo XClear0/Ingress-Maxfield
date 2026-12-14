@@ -24,6 +24,7 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Games/Entertainment",
 ]
 dependencies = [
@@ -31,9 +32,6 @@ dependencies = [
   "networkx>=3.2,<4",
   "scipy>=1.11,<2",
   "ortools>=9.15,<9.16",
-  "matplotlib>=3.8,<4",
-  "imageio>=2.31,<3",
-  "pygifsicle>=1.1,<2",
 ]
 
 [project.urls]
@@ -42,6 +40,10 @@ Issues = "https://github.com/XClear0/maxfield/issues"
 
 [project.scripts]
 maxfield-plan = "maxfield.cli:main"
+maxfield-web = "maxfield.web:main"
 
 [tool.setuptools]
 packages = ["maxfield"]
+
+[tool.setuptools.package-data]
+maxfield = ["static/*"]

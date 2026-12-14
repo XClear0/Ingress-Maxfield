@@ -26,183 +26,27 @@ August 2020 - A complete re-write of original Ingress Maxfield.
 """
 
 import os
+import csv
 import json
-from io import BytesIO
-import numpy as np
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-from matplotlib import image
-from matplotlib.patches import Polygon
-import imageio
-from pygifsicle import optimize
 
-from . import geometry, maps
-from .linkstate import (existing_links, ordered_planned_links,
-                        planned_in_degree, preferred_key_count)
+from .linkstate import (ordered_planned_links, planned_in_degree,
+                        preferred_key_count)
 
-# AP gained for various actions
-_AP_PER_PORTAL = 1750 # assuming capture and full resonator deployment
-_AP_PER_LINK = 313
-_AP_PER_FIELD = 1250
 
 class Results:
-    """
-    The Results object handles the saving of plan data and plots.
-    """
+    """Write validated operation instructions and IITC drawing data."""
+
     def __init__(self, plan, outdir='', res_colors=False,
-                 google_api_key=None, google_api_secret=None,
-                 output_csv=False, verbose=False, map_provider='auto',
-                 amap_api_key=None):
-        """
-        Initialize a new Planner object.
-
-        Inputs:
-          plan :: a plan.Plan object
-            The plan for which we are generating output.
-          outdir :: string
-            The directory where results are stored. Created if it
-            doesn't already exist.
-          res_colors :: boolean
-            If True, use resistance color scheme, otherwise
-            enlightened
-          google_api_key :: string
-            If not None, use this as an API key for google maps. If
-            None, do not use google maps.
-          google_api_secret :: string
-            If not None, use this as a signature secret for google 
-            maps. If None, do not use a google API signature.
-          map_provider :: string
-            One of auto, none, google, or amap. Auto prefers AMap when an
-            AMap key is provided, then Google, then no background.
-          amap_api_key :: string
-            AMap Web Service key used for WGS-84 to GCJ-02 conversion and
-            the AMap static map. Conversion affects display coordinates only.
-          output_csv :: boolean
-            If True, also output machine-readable CSV files
-          verbose :: boolean
-            If True, display helpful information along the way
-
-        Returns: results
-          results :: a new Results object
-        """
+                 output_csv=False, verbose=False):
         self.plan = plan
         self.outdir = outdir or '.'
-        self.google_api_key = google_api_key
-        self.google_api_secret = google_api_secret
-        self.amap_api_key = amap_api_key
-        self.map_provider = maps.resolve_map_provider(
-            map_provider, google_api_key, amap_api_key)
         self.output_csv = output_csv
         self.verbose = verbose
-        #
-        # Get portal indicies sorted by portal name
-        #
-        #self.name_order = np.argsort(
-        #    [portal['name'].lower() for portal in self.plan.portals])
-        #
-        # Get portal indicies sorted from west (left) to east (right)
-        #
-        #self.pos_order = np.argsort(self.plan.portals_display_mer[:, 0])
-        #
-        # Get links, origins, and destinations in build order
-        #
-        self.ordered_links = ordered_planned_links(self.plan.graph)
-        self.existing_links = existing_links(self.plan.graph)
-        self.ordered_origins = [link[0] for link in
-                                self.ordered_links]
-        self.ordered_destinations = [link[1] for link in
-                                     self.ordered_links]
-        #
-        # Make sure output directory exists
-        #
+        self.color = '#0000ff' if res_colors else '#008000'
+        self.ordered_links = ordered_planned_links(plan.graph)
+        self.ordered_origins = [link[0] for link in self.ordered_links]
+        self.ordered_destinations = [link[1] for link in self.ordered_links]
         os.makedirs(self.outdir, exist_ok=True)
-        #
-        # Set color scheme
-        #
-        if res_colors:
-            self.color = 'blue'
-        else:
-            self.color = 'green'
-        # Configure provider-specific display coordinates and background
-        # before determining label placement. Planning coordinates remain
-        # untouched on self.plan.portals_ll / portals_gno.
-        self._setup_map()
-        #
-        # Determine where to put portal labels to avoid overlapping
-        # nearest portal
-        #
-        self.ha = ['center']*len(self.plan.portals)
-        self.agent_ha = ['center']*len(self.plan.portals)
-        self.va = ['center']*len(self.plan.portals)
-        self.agent_va = ['center']*len(self.plan.portals)
-        for i, dists in enumerate(self.plan.portals_dists):
-            # find nearest except this portal which has 0 distance
-            nonzero_idx = np.nonzero(dists)[0]
-            nearest = nonzero_idx[np.argmin(dists[nonzero_idx])]
-            if (self.plan.portals_display_mer[i, 0] <
-                self.plan.portals_display_mer[nearest, 0]):
-                self.ha[i] = 'right'
-                self.agent_ha[i] = 'left'
-            elif (self.plan.portals_display_mer[i, 0] >
-                  self.plan.portals_display_mer[nearest, 0]):
-                self.ha[i] = 'left'
-                self.agent_ha[i] = 'right'
-            if (self.plan.portals_display_mer[i, 1] <
-                self.plan.portals_display_mer[nearest, 1]):
-                self.va[i] = 'top'
-                self.agent_va[i] = 'bottom'
-            elif (self.plan.portals_display_mer[i, 1] >
-                  self.plan.portals_display_mer[nearest, 1]):
-                self.va[i] = 'bottom'
-                self.agent_va[i] = 'top'
-
-    def _set_display_coordinates(self, portals_ll, max_zoom=20,
-                                 world_size=256):
-        """Set display-only coordinates without changing plan geometry."""
-        self.plan.portals_display_ll = np.array(portals_ll, copy=True)
-        (self.plan.portals_display_mer,
-         self.plan.display_zoom,
-         self.plan.display_LL_center) = geometry.web_mercator_proj(
-             self.plan.portals_display_ll, image_size=640,
-             max_zoom=max_zoom, world_size=world_size)
-
-    def _setup_map(self):
-        """Convert display coordinates and load the selected static map."""
-        original_ll = np.array(self.plan.portals_ll, copy=True)
-        self._set_display_coordinates(original_ll)
-        self.image = None
-        self.extent = [0, 640, 0, 640]
-        if self.map_provider == 'none':
-            return
-
-        try:
-            if self.map_provider == 'amap':
-                display_ll = maps.convert_wgs84_to_gcj02(
-                    original_ll, self.amap_api_key)
-                # AMap static maps use a 512-pixel zoom-zero world. Using
-                # the 256-pixel Google scale compresses every overlay toward
-                # the image center and makes mainland-China portals appear
-                # offset from the base map.
-                self._set_display_coordinates(
-                    display_ll, max_zoom=17, world_size=512)
-                url = maps.amap_static_map_url(
-                    self.plan.display_LL_center,
-                    self.plan.display_zoom, self.amap_api_key)
-            else:
-                url = maps.google_static_map_url(
-                    self.plan.display_LL_center,
-                    self.plan.display_zoom, self.google_api_key,
-                    self.google_api_secret)
-            im_data = BytesIO(maps.fetch_url_bytes(url))
-            self.image = image.imread(im_data)
-        except (maps.MapProviderError, OSError, SyntaxError,
-                ValueError) as error:
-            print("Unable to load {0} map; continuing without a "
-                  "background: {1}".format(self.map_provider, error))
-            self.map_provider = 'none'
-            self.image = None
-            self._set_display_coordinates(original_ll)
 
     def key_prep(self):
         """
@@ -217,8 +61,9 @@ class Results:
         fname = os.path.join(self.outdir, 'key_preparation.txt')
         if self.output_csv:
             fname_csv = os.path.join(self.outdir, 'key_preparation.csv')
-            fout_csv = open(fname_csv, 'w')
-        with open(fname, 'w') as fout:
+            fout_csv = open(fname_csv, 'w', encoding='utf-8', newline='')
+            writer = csv.writer(fout_csv)
+        with open(fname, 'w', encoding='utf-8') as fout:
             fout.write('Key Preparation: sorted by portal number\n\n')
             preferred = self.plan.graph.graph.get('prefer_key_portal')
             if preferred is not None:
@@ -227,16 +72,17 @@ class Results:
             fout.write('Needed = total keys required\n')
             fout.write('Have = keys in inventory\n')
             fout.write('Remaining = keys necessary to farm\n')
-            fout.write('# = portal number on portal map\n')
+            fout.write('# = zero-based portal number\n')
             fout.write('Name = portal name in portal file\n\n')
             fout.write('Needed ; Have ; Remaining ;   # ; Name\n')
             if self.output_csv:
-                fout_csv.write('KeysNeeded, KeysHave, KeysRemaining, PortalNum, PortalName\n')
+                writer.writerow(['KeysNeeded', 'KeysHave', 'KeysRemaining',
+                                 'PortalNum', 'PortalName'])
             #for i in self.name_order:
             for i in range(len(self.plan.portals)):
                 needed = planned_in_degree(self.plan.graph, i)
                 have = self.plan.portals[i]['keys']
-                remaining = np.max([0, needed-have])
+                remaining = max(0, needed-have)
                 #fout.write(
                 #    '{0:>6d} ; {1:>4d} ; {2:>9d} ; {3:>3d} : {4}\n'.
                 #    format(needed, have, remaining, self.pos_order[i],
@@ -246,14 +92,8 @@ class Results:
                     format(needed, have, remaining, i,
                            self.plan.portals[i]['name']))
                 if self.output_csv:
-                    #fout_csv.write(
-                    #    '{0}, {1}, {2}, {3}, {4}\n'.
-                    #    format(needed, have, remaining, self.pos_order[i],
-                    #           self.plan.portals[i]['name']))
-                    fout_csv.write(
-                        '{0}, {1}, {2}, {3}, {4}\n'.
-                        format(needed, have, remaining, i,
-                               self.plan.portals[i]['name']))
+                    writer.writerow([needed, have, remaining, i,
+                                     self.plan.portals[i]['name']])
         if self.verbose:
             print("File saved to: {0}".format(fname))
             if self.output_csv:
@@ -273,10 +113,10 @@ class Results:
         if self.verbose:
             print("Generating ownership preparation file.")
         fname = os.path.join(self.outdir, 'ownership_preparation.txt')
-        with open(fname, 'w') as fout:
+        with open(fname, 'w', encoding='utf-8') as fout:
             fout.write('Ownership Preparation: '
                        'sorted by portal number\n\n')
-            fout.write('# = portal number on portal map\n')
+            fout.write('# = zero-based portal number\n')
             fout.write('Name = portal name in portal file\n\n')
             fout.write("These portals' first links are incoming. "
                        "They should be at full resonators before "
@@ -332,15 +172,16 @@ class Results:
         fname = os.path.join(self.outdir, 'agent_key_preparation.txt')
         if self.output_csv:
             fname_csv = os.path.join(self.outdir, 'agent_key_preparation.csv')
-            fout_csv = open(fname_csv, 'w')
-        with open(fname, 'w') as fout:
+            fout_csv = open(fname_csv, 'w', encoding='utf-8', newline='')
+            writer = csv.writer(fout_csv)
+        with open(fname, 'w', encoding='utf-8') as fout:
             fout.write("Agent Key Preparation: sorted by portal number "
                        "\n\n")
             fout.write('Needed = keys this agent requires\n')
-            fout.write('# = portal number on portal map\n')
+            fout.write('# = zero-based portal number\n')
             fout.write('Name = portal name in portal file\n\n')
             if self.output_csv:
-                fout_csv.write('Agent, KeysNeeded, PortalNum, Portal Name\n')
+                writer.writerow(['Agent', 'KeysNeeded', 'PortalNum', 'Portal Name'])
             for agent in range(self.plan.num_agents):
                 fout.write('Keys for Agent {0}\n'.format(agent+1))
                 fout.write('Needed ;   # ; Name\n')
@@ -360,14 +201,8 @@ class Results:
                             format(count, i,
                                    self.plan.portals[i]['name']))
                         if self.output_csv:
-                            #fout_csv.write(
-                            #    "{0}, {1}, {2}, {3}\n".
-                            #    format(agent, count, self.pos_order[i],
-                            #           self.plan.portals[i]['name']))
-                            fout_csv.write(
-                                "{0}, {1}, {2}, {3}\n".
-                                format(agent, count, i,
-                                       self.plan.portals[i]['name']))
+                            writer.writerow([agent + 1, count, i,
+                                             self.plan.portals[i]['name']])
                 fout.write('\n')
         if self.verbose:
             print("File saved to: {0}".format(fname))
@@ -400,17 +235,19 @@ class Results:
         fname = os.path.join(self.outdir, 'agent_assignments.txt')
         if self.output_csv:
             fname_csv = os.path.join(self.outdir, 'agent_assignments.csv')
-            fout_csv = open(fname_csv, 'w')
-        with open(fname, 'w') as fout:
+            fout_csv = open(fname_csv, 'w', encoding='utf-8', newline='')
+            writer = csv.writer(fout_csv)
+        with open(fname, 'w', encoding='utf-8') as fout:
             fout.write("Agent Linking Assignments: links should be made in this order\n\n")
             fout.write("Link = the current link number\n")
             fout.write("Agent = the person making this link\n")
-            fout.write("# = portal number on portal map\n")
+            fout.write("# = zero-based portal number\n")
             fout.write("Link Origin/Destination = portal name in portal file\n\n")
             fout.write("Link ; Agent ;   # ; Link Origin\n")
             fout.write("                 # ; Link Destination\n\n")
             if self.output_csv:
-                fout_csv.write('LinkNum, Agent, OriginNum, OriginName, DestinationNum, DestinationName\n')
+                writer.writerow(['LinkNum', 'Agent', 'OriginNum', 'OriginName',
+                                 'DestinationNum', 'DestinationName'])
             #
             # Group assignments by arrival time
             #
@@ -437,9 +274,9 @@ class Results:
                     fout.write("             ; {0:3} : {1} \n\n".format(
                         dest, self.plan.portals[dest]['name']))
                     if self.output_csv:
-                        fout_csv.write('{0}, {1}, {2}, {3}, {4}, {5}\n'.format(
-                            link, ass['agent']+1, origin, self.plan.portals[origin]['name'],
-                            dest, self.plan.portals[dest]['name']))
+                        writer.writerow([link, ass['agent']+1, origin,
+                                         self.plan.portals[origin]['name'], dest,
+                                         self.plan.portals[dest]['name']])
                     #
                     # Save to agent assignment
                     #
@@ -460,11 +297,11 @@ class Results:
             if self.verbose:
                 print("Generating link assignment for agent {0}.".format(i+1))
             fname = os.path.join(self.outdir, 'agent_{0}_assignment.txt'.format(i+1))
-            with open(fname, 'w') as fout:
+            with open(fname, 'w', encoding='utf-8') as fout:
                 fout.write("Agent {0} Linking Assignment: links should be made in this order\n\n".format(i+1))
                 fout.write("Link = the current link number\n")
                 fout.write("Agent = the person making this link\n")
-                fout.write("# = portal number on portal map\n")
+                fout.write("# = zero-based portal number\n")
                 fout.write("Link Origin/Destination = portal name in portal file\n\n")
                 fout.write("Link ; Agent ;   # ; Link Origin\n")
                 fout.write("                 # ; Link Destination\n\n")
@@ -488,7 +325,7 @@ class Results:
                     {'lat': float(self.plan.portals[portal]['lat']),
                      'lng': float(self.plan.portals[portal]['lon'])}
                     for portal in link],
-                'color': matplotlib.colors.to_hex(self.color),
+                'color': self.color,
             })
         filename = os.path.join(self.outdir, 'drawtools.json')
         with open(filename, 'w', encoding='utf-8') as output:
@@ -496,306 +333,3 @@ class Results:
             output.write('\n')
         if self.verbose:
             print("File saved to: {0}".format(filename))
-
-    def make_portal_fig(self):
-        """
-        Generate and return a matplotlib figure and axis with the
-        portals placed. This is useful since we start each plot with
-        the portals.
-
-        Inputs: Nothing
-
-        Returns: fig, ax
-          The generated matplotlib Figure and Axis
-        """
-        fig = plt.figure(figsize=(7.6, 8))
-        ax = fig.add_subplot(111)
-        ax.set_position([0, 0, 1, 0.95])
-        if self.image is not None:
-            implot = ax.imshow(self.image, extent=self.extent,
-                               zorder=0)
-        ax.plot(self.plan.portals_display_mer[:, 0],
-                self.plan.portals_display_mer[:, 1],
-                marker='o', color=self.color, linestyle='none',
-                markeredgecolor='black', markersize=10, zorder=10)
-        #for i, mer in enumerate(
-        #        self.plan.portals_display_mer[self.pos_order]):
-        for i, mer in enumerate(self.plan.portals_display_mer):
-            # ax.text(mer[0], mer[1], i, fontweight='bold',
-            #         ha=self.ha[self.pos_order[i]],
-            #         va=self.va[self.pos_order[i]],
-            #         fontsize=16, zorder=11)
-            ax.text(mer[0], mer[1], i, fontweight='bold',
-                    ha=self.ha[i],
-                    va=self.va[i],
-                    fontsize=16, zorder=11)
-        ax.set_aspect('equal')
-        if self.image is not None:
-            ax.axis(self.extent)
-        ax.axis('off')
-        return fig, ax
-
-    def portal_map(self):
-        """
-        Save portal map to:
-        outdir/portal_map.png
-
-        Inputs: Nothing
-
-        Returns: Nothing
-        """
-        if self.verbose:
-            print("Generating portal map.")
-        fig, ax = self.make_portal_fig()
-        ax.set_title('Portal Map: {0}'.
-                     format(len(self.plan.portals)), fontsize=18)
-        fname = os.path.join(self.outdir, 'portal_map.png')
-        fig.savefig(fname, dpi=300)
-        plt.close(fig)
-        if self.verbose:
-            print("File saved to: {0}".format(fname))
-
-    def _draw_existing_state(self, ax):
-        """Draw retained Intel state distinctly from planned actions."""
-        for field in getattr(self.plan.graph, 'preexisting_fields', []):
-            coords = [self.plan.portals_display_mer[i]
-                      for i in field.vertices]
-            ax.add_patch(Polygon(
-                coords, facecolor='gray', alpha=0.12,
-                edgecolor='none', zorder=1))
-        for link in self.existing_links:
-            ax.plot(
-                self.plan.portals_display_mer[link, 0],
-                self.plan.portals_display_mer[link, 1],
-                linestyle='--', color='gray', lw=2, zorder=3)
-
-    def link_map(self):
-        """
-        Save link map to:
-        outdir/link_map.png
-
-        Inputs: Nothing
-
-        Returns: Nothing
-        """
-        if self.verbose:
-            print("Generating link map.")
-        fig, ax = self.make_portal_fig()
-        self._draw_existing_state(ax)
-        for link in self.ordered_links:
-            # plot link
-            ax.plot(self.plan.portals_display_mer[link, 0],
-                    self.plan.portals_display_mer[link, 1],
-                    linestyle='-', color=self.color)
-            # add patch if this link completes a field
-            for fld in self.plan.graph.edges[link]['fields']:
-                coords = [self.plan.portals_display_mer[i] for i in fld]
-                patch = Polygon(coords, facecolor=self.color,
-                                alpha=0.3, edgecolor='none')
-                ax.add_patch(patch)
-        ax.set_title('Link Map: {0} planned + {1} existing links; '
-                     '{2} new fields'.
-                     format(self.plan.graph.num_links,
-                            self.plan.graph.num_existing_links,
-                            self.plan.graph.num_fields),
-                     fontsize=18)
-        fname = os.path.join(self.outdir, 'link_map.png')
-        fig.savefig(fname, dpi=300)
-        plt.close(fig)
-        if self.verbose:
-            print("File saved to: {0}".format(fname))
-            print()
-
-    def step_plots(self):
-        """
-        Save each step frame to:
-        outdir/frames/frame_00000.png
-        outdir/frames/frame_00001.png
-        etc.
-        And generate GIF in outdir/plan_movie.gif
-
-        Inputs: Nothing
-
-        Returns: Nothing
-        """
-        if self.verbose:
-            print("Generating step-by-step plots.")
-        #
-        # Make frame directory if necessary
-        #
-        outdir = os.path.join(self.outdir, 'frames')
-        if not os.path.exists(outdir):
-            os.mkdir(outdir)
-        #
-        # Base frame is portal map with agent locations
-        #
-        num_links = 0
-        num_fields = 0
-        num_ap = self.plan.graph.ap_portals
-        fig, ax = self.make_portal_fig()
-        self._draw_existing_state(ax)
-        drawn_agents = [None] * self.plan.num_agents
-        agents_last_pos = [None] * self.plan.num_agents
-        frames = []
-        for agent in range(self.plan.num_agents):
-            #
-            # Find agent's first location
-            #
-            for ass in self.plan.assignments:
-                if ass['agent'] == agent:
-                    break
-            else:
-                continue
-            portal_idx = ass['location']
-            agents_last_pos[agent] = portal_idx
-            xpos = self.plan.portals_display_mer[portal_idx, 0]
-            ypos = self.plan.portals_display_mer[portal_idx, 1]
-            drawn_agents[agent] = \
-                ax.text(xpos, ypos, 'A{0}'.format(agent+1),
-                        bbox={'facecolor':'magenta', 'alpha':0.5,
-                              'pad':1},
-                        fontweight='bold',
-                        ha=self.agent_ha[portal_idx],
-                        va=self.agent_va[portal_idx],
-                        fontsize=12, zorder=12)
-        ax.set_title('Time: 00:00:00  Links:    0  Fields:    0  '
-                     'AP: {0:>7d}'.format(num_ap), fontsize=18)
-        fname = os.path.join(outdir, 'frame_00000.png')
-        fig.savefig(fname, dpi=300)
-        frames.append(fname)
-        #
-        # Group assignments by arrival time, and plot each arrival
-        # time actions as a single frame.
-        #
-        arrivals = list(set([ass['arrive'] for ass in
-                             self.plan.assignments]))
-        arrivals.sort()
-        #
-        # Plot agent movements, links, and fields
-        #
-        frame = 1
-        for arrival in arrivals:
-            #
-            # Get the assignments happening at this arrival time
-            #
-            my_ass = [ass for ass in self.plan.assignments
-                      if ass['arrive'] == arrival]
-            #
-            # Determine if agents moved since last frame
-            #
-            drawn_lines = []
-            for ass in my_ass:
-                last_origin = agents_last_pos[ass['agent']]
-                this_origin = ass['location']
-                if last_origin == this_origin:
-                    # did not move
-                    continue
-                #
-                # Draw movement line
-                #
-                line, = ax.plot(
-                    [self.plan.portals_display_mer[last_origin, 0],
-                     self.plan.portals_display_mer[this_origin, 0]],
-                    [self.plan.portals_display_mer[last_origin, 1],
-                     self.plan.portals_display_mer[this_origin, 1]],
-                    linestyle='--', color='magenta', lw=2)
-                drawn_lines.append(line)
-                #
-                # Update agent position
-                #
-                drawn_agents[ass['agent']].remove()
-                drawn_agents[ass['agent']] = \
-                    ax.text(self.plan.portals_display_mer[this_origin, 0],
-                            self.plan.portals_display_mer[this_origin, 1],
-                            'A{0}'.format(ass['agent']+1),
-                            bbox={'facecolor':'magenta', 'alpha':0.5,
-                                  'pad':1},
-                            fontweight='bold',
-                            ha=self.agent_ha[portal_idx],
-                            va=self.agent_va[portal_idx],
-                            fontsize=12, zorder=12)
-                agents_last_pos[ass['agent']] = this_origin
-            #
-            # If at least one agent moved, save frame and remove
-            # movement lines
-            #
-            if drawn_lines:
-                #
-                # Update title, save
-                #
-                hr = arrival // 3600
-                mn = (arrival-hr*3600) // 60
-                sc = (arrival-hr*3600-mn*60)
-                ax.set_title('Time: {0:02d}:{1:02d}:{2:02d}  '
-                             'Links: {3:>4d}  Fields: {4:>4d}  '
-                             'AP: {5:>7d}'.
-                             format(hr, mn, sc, num_links, num_fields,
-                                    num_ap), fontsize=18)
-                fname = os.path.join(outdir, 'frame_{0:05d}.png'.
-                                     format(frame))
-                frame += 1
-                fig.savefig(fname, dpi=300)
-                frames.append(fname)
-                #
-                # Remove drawn lines
-                #
-                for line in drawn_lines:
-                    line.remove()
-            #
-            # Draw links and fields, new fields are red
-            #
-            fields_patches = []
-            fields_drawn = []
-            for ass in my_ass:
-                link = (ass['location'], ass['link'])
-                ax.plot(self.plan.portals_display_mer[link, 0],
-                        self.plan.portals_display_mer[link, 1],
-                        color=self.color, lw=2)
-                num_links += 1
-                num_ap += _AP_PER_LINK
-                for fld in self.plan.graph.edges[link]['fields']:
-                    coords = [self.plan.portals_display_mer[i] for i in fld]
-                    patch = Polygon(coords, facecolor='red',
-                                    alpha=0.3, edgecolor='none')
-                    fields_patches.append(patch)
-                    fields_drawn.append(ax.add_patch(patch))
-                    num_fields += 1
-                    num_ap += _AP_PER_FIELD
-            #
-            # Update title, save
-            #
-            hr = arrival // 3600
-            mn = (arrival-hr*3600) // 60
-            sc = (arrival-hr*3600-mn*60)
-            ax.set_title('Time: {0:02d}:{1:02d}:{2:02d}  '
-                         'Links: {3:>4d}  Fields: {4:>4d}  '
-                         'AP: {5:>7d}'.
-                         format(hr, mn, sc, num_links, num_fields,
-                                num_ap), fontsize=18)
-            fname = os.path.join(outdir, 'frame_{0:05d}.png'.
-                                 format(frame))
-            frame += 1
-            fig.savefig(fname, dpi=300)
-            frames.append(fname)
-            #
-            # Remove red patch, update to color and re-add
-            #
-            for patch, drawn in zip(fields_patches, fields_drawn):
-                drawn.remove()
-                patch.set_facecolor(self.color)
-                ax.add_patch(patch)
-        plt.close(fig)
-        if self.verbose:
-            print("Frames saved to: {0}/".format(outdir))
-        #
-        # Generate GIF
-        #
-        fname = os.path.join(self.outdir, 'plan_movie.gif')
-        with imageio.get_writer(fname, mode='I', duration=0.5) as writer:
-            for frame in frames:
-                image = imageio.imread(frame)
-                writer.append_data(image)
-        optimize(fname)
-        if self.verbose:
-            print("GIF saved to {0}".format(fname))
-            print()

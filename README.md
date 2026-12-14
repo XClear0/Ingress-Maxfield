@@ -5,10 +5,6 @@
 An [Ingress](https://ingress.com/) linking and fielding strategy generator
 focused on **maximum AP and real-world executability**.
 
-![Example Maxfield link plan](example/link_map.png)
-
-[View the generated step-by-step operation animation](example/plan_movie.gif).
-
 ## What Maxfield does
 
 Given a list of portals and the number of participating agents, Maxfield
@@ -18,7 +14,8 @@ generates a complete operation plan:
 - portal ownership and key preparation;
 - a legal link order under the implemented Ingress rules;
 - per-agent movement and link assignments;
-- portal, link, and step-by-step maps;
+- interactive geometry and directed Link-step playback in the Web UI;
+- Draw Tools JSON for quick IITC import;
 - optional machine-readable CSV output.
 
 Plans are selected in this order:
@@ -48,76 +45,84 @@ link geometries or routes with the same AP.
   the active field state.
 - **Multi-agent route selection** based on the earliest actual operation finish
   time among maximum-AP candidates.
-- **China map alignment** through an independent GCJ-02 display layer and AMap
-  background, without changing the WGS-84 coordinates used for planning.
+- **Quick IITC import** using a copyable Draw Tools JSON array in original
+  WGS-84 coordinates, with no external map service required.
 
-## Quick start with Docker
+## Quick start
 
-Docker is the most reproducible way to run the current dependency set. Its
-Python packages are pinned in `constraints.txt`, while `pyproject.toml` keeps
-the broader compatibility ranges used by normal package installation.
+With Python 3.9 or newer installed (3.12 recommended), use the cross-platform
+launcher from a checkout:
 
 ```bash
 git clone https://github.com/XClear0/maxfield.git
 cd maxfield
-docker build -t maxfield .
+python3 start.py
 ```
 
-Linux or macOS:
+On Windows, use `python start.py` or `py start.py`. The launcher creates and
+installs into a virtual environment on first use, then reuses it. It opens the
+browser at `http://127.0.0.1:8765/` once the server is listening. Press Ctrl+C
+in the terminal to stop it. After installation, the CLI is also available
+from the virtual environment:
 
 ```bash
-docker run --rm \
-  -v "$PWD:/workspace" \
-  maxfield /workspace/example/example_portals.txt \
-  --num_agents 3 \
-  --output_csv \
-  --verbose
+maxfield-plan example/example_portals.txt --num_agents 3 --output_csv --verbose
 ```
 
-PowerShell:
+Results are written under `output/` in the current working directory. See
+[Local installation](#local-installation) for virtual environment setup.
 
-```powershell
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/example/example_portals.txt `
-  --num_agents 3 `
-  --output_csv `
-  --verbose
-```
+## Web planning workspace
 
-Results are written to `/workspace/output/example_portals/` in the container,
-which is the local `output/example_portals/` directory with this mount.
+The Chinese-language Web UI includes Portal upload/paste, planning settings,
+live logs, cancellation, persistent job history, zoomable geometry, and directed
+Link-step playback. Copy planned Links for IITC, download Draw Tools JSON and
+CSV, or export all result files in a ZIP. The frontend is bundled and needs
+neither Node.js nor an external CDN.
 
-The image contains a copy of the source code from build time. After pulling or
-editing Maxfield, rebuild it before running again:
+Run `python3 start.py` (`python start.py` on Windows) from the checkout.
+Launcher options:
+
+| Option | Purpose |
+| --- | --- |
+| `--port 9000` | Select a port; use `--port 0` for an automatically assigned free port. |
+| `--no-browser` | Print the URL without launching a browser, useful on headless Linux. |
+| `--outdir PATH` | Override the result root; defaults to the project's `output/`. |
+| `--venv PATH` | Override the environment location. Defaults are `.venv` on Windows, `.venv-linux` on Linux and `.venv-darwin` on macOS. |
+| `--reinstall` | Refresh the installation and dependencies. |
+
+On WSL, the launcher attempts to open the Windows host's default browser.
+If Python's `venv` module is missing on Linux, install the distribution's
+Python venv package. First-time installation needs internet access.
+
+After installing Maxfield, you can also start the service directly:
 
 ```bash
-docker build -t maxfield .
+maxfield-web
 ```
 
-To use your own portal file, place it inside the directory being mounted and
-use the exact same filename inside the container. For example, if
-`maxfield-portals.txt` is in the repository root:
+From a source checkout, `python -m maxfield.web` also works.
+Open `http://127.0.0.1:8765` and use the sample button to run a real plan.
 
-```powershell
-Test-Path .\maxfield-portals.txt
+The service binds to `127.0.0.1` by default; change the port with `--port`.
+It is intended for local/trusted-network use and has no account authentication.
+The default output root is `./output`. Each Web submission creates a
+`<plan-name>-<job-id>/` directory to avoid overwriting prior work. CLI output
+directories use `output/<plan-name>/`. Use `--outdir PATH` to override the Web root.
 
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/maxfield-portals.txt `
-  --num_agents 1 `
-  --output_csv `
-  --verbose
-```
+One Web job runs at a time, with the existing multiprocessing search available
+inside each job. Cancellation stops the process tree, and completed history is
+readable after restarting. Text, CSV and JSON are generated locally.
 
-`Test-Path` must print `True`. Host files outside the mounted directory are not
-visible in the container.
+The interactive geometry view uses WGS-84 and supports pan, zoom, and directed
+step inspection without a background map. AP gaps
+retain the existing theoretical-upper-bound interpretation and all plans use
+the existing execution validation.
 
 ## Local installation
 
 Python 3.9 or newer is required. Python 3.12 in an isolated virtual environment
-is recommended because it matches the Docker image. Step-by-step GIF generation
-also requires the [`gifsicle`](https://www.lcdf.org/gifsicle/) executable.
+is recommended. Planning and exports need no external map or image software.
 
 Create and activate a virtual environment:
 
@@ -147,9 +152,6 @@ Then verify the command is available:
 maxfield-plan --help
 ```
 
-If `gifsicle` is not installed, use `--skip_step_plots` or install it before
-generating `plan_movie.gif`.
-
 ## Basic usage
 
 ```bash
@@ -161,7 +163,6 @@ Example:
 ```bash
 maxfield-plan example/example_portals.txt \
   --num_agents 3 \
-  --outdir output \
   --output_csv \
   --verbose
 ```
@@ -175,25 +176,22 @@ Run `maxfield-plan --help` for the authoritative full option list.
 | `-n`, `--num_agents` | `1` | Number of cooperating agents. |
 | `--prefer_key_portal ID` | off | Prefer using this zero-based Portal ID's keys among executable equal-AP candidates. |
 | `--num_field_iterations` | auto | Candidate count selected from interior-portal count and effective workers. Explicitly increase it for a longer final-quality search. |
-| `-c`, `--num_cpus` | auto | Workers for independently seeded field candidates and basin-hopping restarts, selected from CPU affinity and available/cgroup memory. Values below `1` force all visible CPUs. |
+| `-c`, `--num_cpus` | auto | Workers for independently seeded field candidates and basin-hopping restarts, selected from CPU availability and available physical memory. Values below `1` force all visible CPUs. |
 | `--splitter_beam_width` | auto | Wide beam for small inputs, narrower beam for medium inputs, and randomized splitting for very large interiors. |
 | `--route_candidate_plans` | auto | `1` for one agent; bounded by input size for multi-agent route comparison. |
 | `--max_field_attempts` | auto | Per-candidate retry budget. It prevents one impossible field tree from keeping a worker busy indefinitely. |
 | `--topology_search_runtime` | auto | Seconds for dense existing-Link AP topology search. Auto scales from `2` to `1650` seconds; `0` keeps only greedy positive flips. |
 | `--max_route_solutions` | `1000` | Approximate total route-solution budget. |
 | `--max_route_runtime` | `60` | Approximate total routing runtime budget in seconds. |
-| `-o`, `--outdir` | `/workspace/output/<plan name>/` | Output directory. The plan name is the input filename without its final extension. An explicit path is used exactly as supplied. |
-| `--skip_plots` | off | Skip all map and animation output. |
-| `--skip_step_plots` | auto | Keep static maps but skip frames and GIF generation explicitly. Large GIFs are skipped automatically. |
-| `--step_plots` | off | Force frames and GIF generation even when automatic memory protection would skip them. |
-| `-r`, `--res_colors` | off | Use the Resistance color scheme instead of Enlightened. |
+| `-o`, `--outdir` | `output/<plan name>/` | Output directory relative to the current working directory. The plan name is the input filename without its final extension. An explicit path is used exactly as supplied. |
+| `-r`, `--res_colors` | off | Export blue Draw Tools links instead of green. |
 | `--output_csv` | off | Write supported outputs in CSV as well as text. |
 | `-v`, `--verbose` | off | Print progress and timing information. |
 
 ### Prefer using one Portal's keys
 
 Add `--prefer_key_portal 12` to prefer consuming Portal `#12`'s keys. IDs start
-at `0` and match the map and key-preparation list. A Link `A -> #12` consumes
+at `0` and match the Web UI and key-preparation list. A Link `A -> #12` consumes
 one `#12` key. Maxfield optimizes reversible directions, validates the resulting
 schedule, and ranks equal-AP executable candidates by this key usage before
 comparing routes. Existing Links stay fixed and consume no additional keys.
@@ -203,7 +201,6 @@ maximum key usage. Inventory quantities remain reporting inputs, not usage
 limits. The final console output and `key_preparation.txt` report the preferred
 Portal's usage. Reaching the AP ceiling no longer stops this optional search
 early, so it can compare key usage within the configured search budget.
-Docker users must rebuild the image to use the new option.
 
 ### Automatic runtime tuning
 
@@ -211,7 +208,7 @@ When search options are omitted, Maxfield recalculates them for every input:
 
 - Portal count and convex-hull size determine the number of interior portals,
   which controls splitter beam width and the number of independent candidates.
-- CPU affinity is respected inside Docker, and automatic multiprocessing is
+- CPU affinity is respected where supported, and automatic multiprocessing is
   capped by both visible CPUs and an estimated per-worker memory cost.
 - Candidate counts are expressed as a bounded number of parallel worker waves,
   so a 16-core machine searches more candidates than a 4-core machine without
@@ -228,19 +225,15 @@ When search options are omitted, Maxfield recalculates them for every input:
   revisits the strongest archived frontiers. A faster CPU therefore evaluates
   more neighborhoods without changing the deadline.
 - Verbose runs report field-generation progress in roughly 10% increments.
-- After routing, the actual schedule is used to estimate animation frame count
-  and GIF working memory. Static maps are still produced when an unsafe GIF is
-  skipped.
 
 Every explicit option overrides the automatic value. For example, this forces
-a larger search and GIF generation:
+a larger search:
 
 ```bash
 maxfield-plan portals.txt \
   --num_field_iterations 500 \
   --num_cpus 0 \
-  --splitter_beam_width 4 \
-  --step_plots
+  --splitter_beam_width 4
 ```
 
 ## Portal file format
@@ -282,7 +275,7 @@ EXISTING_LINK; 0; 1
 
 This records the directed link `Portal 0 → Portal 1`. Portal IDs are zero-based
 indices assigned to valid Portal rows in file order, matching the `#` shown on
-Maxfield maps and in result files. Comments, blank lines, and
+the Web UI and in result files. Comments, blank lines, and
 `EXISTING_LINK` rows do not consume an ID; skipped duplicate coordinates do
 not receive an ID. Both endpoint IDs must exist in the planning Portal list,
 otherwise Maxfield reports the input line and valid ID range. Existing links
@@ -297,7 +290,7 @@ are treated as current Intel state:
   later outbound links from their interiors must obey the 2,000 m rule;
 - existing fields and linked Portal capture/deploy AP are not counted as new
   AP; and
-- static and animated link maps draw existing state as dashed gray links.
+- the Web UI draws existing state as dashed gray links.
 
 When those links already form a dense closed mesh, Maxfield detects that the
 legacy stacked-field tree is no longer a suitable representation. It then uses
@@ -329,89 +322,10 @@ To generate this file directly from IITC Draw Tools or Portal Bookmarks, use
 [Maxfield Portal Exporter](https://github.com/XClear0/Maxfield-Portal-Exporter),
 which can also include Key counts from C.O.R.E. Inventory.
 
-## Map backgrounds and mainland China coordinates
+## Troubleshooting
 
-Maxfield supports no background, Google Maps, and AMap:
-
-| Provider | Required options | Coordinates used for display |
-| --- | --- | --- |
-| `none` | `--map_provider none` | Original WGS-84 coordinates. |
-| `google` | `--map_provider google --google_api_key KEY` | Original WGS-84 coordinates. `--google_api_secret` is optional. |
-| `amap` | `--map_provider amap --amap_api_key KEY` | WGS-84 is converted to GCJ-02 in the display layer. |
-| `auto` | Default | Prefer AMap when its key is present, then Google, then no background. |
-
-For portals in mainland China, use an AMap **Web Service API key**:
-
-```bash
-maxfield-plan portals.txt \
-  --map_provider amap \
-  --amap_api_key YOUR_AMAP_KEY \
-  --outdir output
-```
-
-Docker with AMap on Linux or macOS:
-
-```bash
-export AMAP_API_KEY="your-web-service-key"
-
-docker run --rm \
-  -v "$PWD:/workspace" \
-  maxfield /workspace/maxfield-portals.txt \
-  --num_agents 1 \
-  --map_provider amap \
-  --amap_api_key "$AMAP_API_KEY" \
-  --output_csv \
-  --verbose
-```
-
-Docker with AMap on PowerShell:
-
-```powershell
-$env:AMAP_API_KEY = "your-web-service-key"
-
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/maxfield-portals.txt `
-  --num_agents 1 `
-  --map_provider amap `
-  --amap_api_key $env:AMAP_API_KEY `
-  --output_csv `
-  --verbose
-```
-
-Do not commit the API key or write it into the portal file.
-
-The conversion is deliberately display-only:
-
-```text
-WGS-84 portal coordinates
-├── planning layer: geometry, distances, link legality, routing
-└── display layer: WGS-84 → GCJ-02 → AMap pixel projection → static map
-```
-
-All overlays—including portal markers, links, fields, and animation frames—use
-the independent display layer. AMap uses its own 512-pixel Web Mercator world
-scale, while Google-style maps use 256 pixels. Keeping that provider-specific
-pixel scale separate prevents overlays from being compressed toward the center
-of an AMap static image. Neither conversion nor display projection changes AP,
-keys, distances, link legality, or routing.
-
-If coordinate conversion or map loading fails, Maxfield falls back to no
-background instead of drawing a shifted map. See the official AMap
-[coordinate conversion](https://lbs.amap.com/api/webservice/guide/api/convert)
-and [static map](https://lbs.amap.com/api/webservice/guide/api/staticmaps/)
-documentation for API setup and quotas.
-
-### Map and Docker troubleshooting
-
-| Symptom | What to check |
-| --- | --- |
-| `FileNotFoundError: /workspace/...` | Confirm the host file exists, is inside the mounted directory, and uses exactly the same spelling, hyphens, and extension as the container path. |
-| `Unable to load amap map` or no background | Use an AMap **Web Service** key, check its quota and network access, and rerun with `--verbose`. Maxfield deliberately continues without a background when the provider request fails. |
-| Portals are displaced by several hundred meters in one direction | Intel URLs are expected to contain original WGS-84 portal coordinates. Do not pre-convert the input to GCJ-02; doing so would apply the China offset twice. |
-| Portals are compressed toward the image center | Rebuild the Docker image so it contains the current AMap 512-pixel projection fix: `docker build -t maxfield .`. Merely mounting the repository does not replace the package installed in an old image. |
-| A portal differs slightly from an AMap POI label | The portal coordinate comes from the Intel URL, while the label is AMap's separate POI data. Compare against the exact portal location rather than a nearby label or building centroid. |
-| Field generation runs for a long time | Rebuild the image to include bounded candidate search and deadline-driven dense-mesh continuation. Use `--verbose` to see the selected budget and progress. For dense existing-Link plans, lower `--topology_search_runtime` (or use `0` for greedy-only search); for other plans, lower `--max_field_attempts`. |
+- If the input file cannot be opened, verify its path and filename.
+- For slow searches, enable `--verbose` and adjust the search budget or retry limits.
 
 ## How plan selection works
 
@@ -470,9 +384,9 @@ other plans can improve results at the cost of runtime.
 
 ## Output files
 
-By default, `input/shu.txt` writes to `/workspace/output/shu/`. Parent directories
-are created automatically. Use `--outdir PATH` to choose a different complete
-directory. Local installations use the same default path and may also override it.
+By default, `input/shu.txt` writes to `output/shu/` relative to your working
+directory. Parent directories are created automatically. Use `--outdir PATH`
+to choose a different complete directory.
 
 | Output | Description |
 | --- | --- |
@@ -482,27 +396,26 @@ directory. Local installations use the same default path and may also override i
 | `agent_assignments.txt` / `.csv` | Master chronological assignment list for all agents. |
 | `agent_N_assignment.txt` | Link instructions for agent N. |
 | `drawtools.json` | New planned Links in IITC Draw Tools import format, always generated. |
-| `portal_map.png` | Numbered portal map. |
-| `link_map.png` | Final links and fields. |
-| `frames/` | One image per operation step. |
-| `plan_movie.gif` | Animated operation plan. |
+| `plan.json` (Web UI) | Structured execution order, Portal coordinates, Agent assignments and AP statistics. |
 
 ### Import the plan into IITC Draw Tools
 
-Open the Draw Tools plugin's options in IITC and import `drawtools.json` as a
-file, or paste its complete JSON contents into the import dialog. It contains
-one polyline per new Link, with the origin first and destination second. Items
-follow the final Link order. Existing Intel Links are excluded.
+After a successful Web UI calculation, click **复制 IITC 连线** (Copy IITC
+links), then **打开 IITC** (Open IITC). In the Draw Tools options, paste the
+clipboard contents into the Drawn items import dialog. The browser opens Intel
+near the planning area; IITC and Draw Tools must already be installed there.
+Alternatively, download `drawtools.json` and import the file with Draw Tools.
+If clipboard access is unavailable, the UI provides selectable JSON text.
 
-Exported coordinates are the original WGS-84 latitude/longitude in degrees,
-independent of the AMap display layer. The JSON is generated even with
-`--skip_plots` and without `--output_csv`. Draw Tools displays the geometry;
-use `agent_assignments.txt` or `.csv` for numbered execution instructions.
+Existing drawings can be retained by using Draw Tools' merge option. The JSON
+contains one polyline per new Link in final execution order, with original
+WGS-84 latitude/longitude. Existing Intel Links are excluded. Draw Tools
+displays the geometry; use the Web UI step controls or `agent_assignments.txt`
+or `.csv` for directed, numbered execution instructions.
 
 The format follows the [IITC-CE Draw Tools importer](https://github.com/IITC-CE/ingress-intel-total-conversion/blob/master/plugins/draw-tools.js).
 
-The [`example/`](example/) directory contains a complete sample input and its
-generated outputs.
+The [`example/`](example/) directory contains sample inputs and text outputs.
 
 ## Testing
 

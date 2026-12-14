@@ -1,6 +1,6 @@
 #! /usr/bin/env python
 # -*- coding: utf-8 -*-
-"""Resource-aware defaults for field search and plot generation."""
+"""Resource-aware defaults for field search."""
 
 import os
 
@@ -8,7 +8,6 @@ import os
 _MIB = 1024 ** 2
 _GIB = 1024 ** 3
 _MAX_AUTO_WORKERS = 16
-_GIF_FRAME_WORKING_SET = 24 * _MIB
 _MAX_AUTO_TOPOLOGY_RUNTIME = 1650
 
 
@@ -19,23 +18,6 @@ def available_cpu_count():
     except (AttributeError, OSError):
         count = os.cpu_count()
     return max(1, int(count or 1))
-
-
-def _read_memory_limit(path):
-    try:
-        with open(path, 'r') as handle:
-            value = handle.read().strip()
-    except OSError:
-        return None
-    if not value or value == 'max':
-        return None
-    try:
-        limit = int(value)
-    except ValueError:
-        return None
-    if limit <= 0 or limit >= (1 << 60):
-        return None
-    return limit
 
 
 def _system_available_memory():
@@ -79,13 +61,10 @@ def _windows_available_memory():
 
 
 def available_memory_bytes():
-    """Return usable memory, including Docker/cgroup limits when present."""
+    """Return usable physical memory reported by the operating system."""
     limits = [
         _system_available_memory(),
         _windows_available_memory(),
-        _read_memory_limit('/sys/fs/cgroup/memory.max'),
-        _read_memory_limit(
-            '/sys/fs/cgroup/memory/memory.limit_in_bytes'),
     ]
     limits = [limit for limit in limits if limit is not None]
     return min(limits) if limits else None
@@ -151,7 +130,7 @@ def auto_topology_search_runtime(portal_count, existing_link_count=0):
     Dense continuation search is single-process but deadline-driven, so a
     faster machine automatically evaluates more seeds and neighborhoods
     within the same wall-clock budget. The largest tier leaves 150 seconds
-    for routing, result serialization, and static plots.
+    for routing and result serialization.
     """
     if portal_count < 3:
         raise ValueError("at least three portals are required")
@@ -265,55 +244,6 @@ def resolve_runtime_defaults(portal_count, interior_count, num_agents,
         'topology_search_runtime': topology_runtime,
         'detected_cpus': detected_cpus,
         'memory_bytes': detected_memory,
-    }
-
-
-def estimate_step_plot_frames(assignments, num_agents):
-    """Estimate the exact frame count produced by Results.step_plots."""
-    if not assignments:
-        return 1
-    last_positions = {}
-    for agent in range(num_agents):
-        for assignment in assignments:
-            if assignment['agent'] == agent:
-                last_positions[agent] = assignment['location']
-                break
-
-    frame_count = 1
-    arrivals = sorted(set(
-        assignment['arrive'] for assignment in assignments))
-    for arrival in arrivals:
-        moved = False
-        for assignment in assignments:
-            if assignment['arrive'] != arrival:
-                continue
-            agent = assignment['agent']
-            location = assignment['location']
-            if last_positions.get(agent) != location:
-                moved = True
-            last_positions[agent] = location
-        frame_count += 1 + int(moved)
-    return frame_count
-
-
-def step_plot_default(assignments, num_agents, memory_bytes=None):
-    """Return whether step plots are safe by default and diagnostics."""
-    if memory_bytes is None:
-        memory_bytes = available_memory_bytes()
-    frames = estimate_step_plot_frames(assignments, num_agents)
-    estimated_memory = frames * _GIF_FRAME_WORKING_SET
-    if memory_bytes is None:
-        max_frames = 160
-    else:
-        max_frames = max(
-            40, min(240, int(memory_bytes * 0.55) //
-                        _GIF_FRAME_WORKING_SET))
-    return {
-        'generate': frames <= max_frames,
-        'frames': frames,
-        'estimated_memory_bytes': estimated_memory,
-        'available_memory_bytes': memory_bytes,
-        'max_auto_frames': max_frames,
     }
 
 

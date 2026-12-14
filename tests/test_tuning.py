@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from maxfield import tuning
 
@@ -7,6 +8,14 @@ GIB = 1024 ** 3
 
 
 class RuntimeTuningTests(unittest.TestCase):
+    def test_available_memory_uses_local_operating_system(self):
+        with patch('maxfield.tuning._system_available_memory', return_value=None), \
+                patch('maxfield.tuning._windows_available_memory', return_value=8 * GIB):
+            self.assertEqual(tuning.available_memory_bytes(), 8 * GIB)
+        with patch('maxfield.tuning._system_available_memory', return_value=4 * GIB), \
+                patch('maxfield.tuning._windows_available_memory', return_value=None):
+            self.assertEqual(tuning.available_memory_bytes(), 4 * GIB)
+
     def test_small_input_keeps_wide_beam_and_search_diversity(self):
         settings = tuning.resolve_runtime_defaults(
             portal_count=20, interior_count=8, num_agents=1,
@@ -81,42 +90,6 @@ class RuntimeTuningTests(unittest.TestCase):
 
         self.assertEqual(settings['topology_search_runtime'], 1650)
         self.assertLess(settings['topology_search_runtime'], 30 * 60)
-
-
-class StepPlotTuningTests(unittest.TestCase):
-    def test_frame_estimate_matches_move_and_link_frames(self):
-        assignments = [
-            {'agent': 0, 'location': 0, 'arrive': 0},
-            {'agent': 0, 'location': 1, 'arrive': 10},
-            {'agent': 0, 'location': 1, 'arrive': 20},
-        ]
-
-        self.assertEqual(
-            tuning.estimate_step_plot_frames(assignments, 1), 5)
-
-    def test_large_gif_is_skipped_for_eight_gibibytes(self):
-        assignments = [
-            {'agent': 0, 'location': index % 2, 'arrive': index}
-            for index in range(215)
-        ]
-
-        decision = tuning.step_plot_default(
-            assignments, 1, memory_bytes=8 * GIB)
-
-        self.assertFalse(decision['generate'])
-        self.assertEqual(decision['frames'], 430)
-
-    def test_small_gif_remains_enabled(self):
-        assignments = [
-            {'agent': 0, 'location': index % 2, 'arrive': index}
-            for index in range(20)
-        ]
-
-        decision = tuning.step_plot_default(
-            assignments, 1, memory_bytes=8 * GIB)
-
-        self.assertTrue(decision['generate'])
-        self.assertEqual(decision['frames'], 40)
 
 
 if __name__ == '__main__':

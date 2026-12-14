@@ -1,5 +1,6 @@
 import copy
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -180,7 +181,7 @@ class PreferredKeyTests(unittest.TestCase):
             sum(action['link'] == 3 for action in plan.assignments), 3)
 
         with tempfile.TemporaryDirectory() as directory:
-            Results(plan, outdir=directory, map_provider='none').key_prep()
+            Results(plan, outdir=directory).key_prep()
             report = Path(directory, 'key_preparation.txt').read_text()
         self.assertIn('Preferred key Portal #3: 3 keys used', report)
 
@@ -206,8 +207,9 @@ class PreferredKeyTests(unittest.TestCase):
                  '--prefer_key_portal', '0', '--num_cpus', '2',
                  '--num_field_iterations', '4', '--splitter_beam_width', '0',
                  '--max_field_attempts', '16', '--topology_search_runtime', '0',
-                 '--skip_plots', '--outdir', directory],
-                cwd=root, capture_output=True, text=True, timeout=60)
+                 '--outdir', directory],
+                cwd=root, env=dict(os.environ, PYTHONPATH=str(root)),
+                capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('Preferred key Portal #0', result.stdout)
             report = Path(directory, 'key_preparation.txt').read_text()

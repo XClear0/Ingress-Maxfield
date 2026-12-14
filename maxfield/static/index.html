@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Maxfield 本地 Ingress 连线与多重规划工作台"
+    />
+    <title>Maxfield · 规划工作台</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <svg class="icon-defs" aria-hidden="true">
+      <defs>
+        <symbol id="hex" viewBox="0 0 24 24">
+          <path
+            d="m12 2 10 6v8l-10 6L2 16V8Z M2 8l10 6 10-6 M12 14v8 M7 5l10 6v8"
+          />
+        </symbol>
+        <symbol id="grid" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </symbol>
+        <symbol id="clock" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 7v6l4 2" />
+        </symbol>
+        <symbol id="book" viewBox="0 0 24 24">
+          <path
+            d="M12 5v16 M3 4c4-1 6-1 9 1 3-2 5-2 9-1v15c-4-1-6-1-9 1-3-2-5-2-9-1Z"
+          />
+        </symbol>
+        <symbol id="upload" viewBox="0 0 24 24">
+          <path d="M12 16V3m-5 5 5-5 5 5 M4 15v5h16v-5" />
+        </symbol>
+        <symbol id="download" viewBox="0 0 24 24">
+          <path d="M12 3v13m-5-5 5 5 5-5 M4 16v5h16v-5" />
+        </symbol>
+        <symbol id="play" viewBox="0 0 24 24">
+          <path d="m8 4 12 8-12 8Z" />
+        </symbol>
+        <symbol id="pin" viewBox="0 0 24 24">
+          <path d="M19 10c0 6-7 12-7 12S5 16 5 10a7 7 0 0 1 14 0Z" />
+          <circle cx="12" cy="10" r="2" />
+        </symbol>
+        <symbol id="triangle" viewBox="0 0 24 24">
+          <path d="m12 3 10 18H2Z" />
+        </symbol>
+        <symbol id="link" viewBox="0 0 24 24">
+          <circle cx="5" cy="18" r="3" />
+          <circle cx="19" cy="6" r="3" />
+          <path d="m7 16 10-8" />
+        </symbol>
+        <symbol id="cpu" viewBox="0 0 24 24">
+          <rect x="5" y="5" width="14" height="14" rx="3" />
+          <path
+            d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4M9 9h6v6H9Z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+    <aside class="sidebar">
+      <a class="brand" href="/"
+        ><svg class="brand-mark"><use href="#hex" /></svg
+        ><span>maxfield<span class="brand-tag">INGRESS PLANNER</span></span></a
+      >
+      <div class="nav-caption">WORKSPACE</div>
+      <nav aria-label="主导航">
+        <button class="nav-item active" data-page="workbench">
+          <svg><use href="#grid" /></svg>规划工作台
+        </button>
+        <button class="nav-item" data-page="history">
+          <svg><use href="#clock" /></svg>任务记录<span
+            id="history-count"
+            class="nav-count"
+            >0</span
+          >
+        </button>
+        <button class="nav-item" data-page="guide">
+          <svg><use href="#book" /></svg>使用说明
+        </button>
+      </nav>
+      <div class="sidebar-note">
+        <svg><use href="#hex" /></svg><strong>每一条 Link，都有顺序。</strong>
+        <p>从 Portal 数据到可执行的<br />多重规划，在本机完成。</p>
+      </div>
+      <div class="sidebar-footer">
+        <span class="engine-dot"></span><span id="engine">正在连接本地引擎</span
+        ><small>MAXFIELD 4.0 · GPL-3.0</small>
+      </div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <span
+          >工作空间 <span class="divider">/</span>
+          <strong id="breadcrumb">规划工作台</strong></span
+        ><span class="local-badge"
+          ><svg><use href="#cpu" /></svg>本地计算引擎</span
+        >
+      </header>
+      <section id="workbench" class="page">
+        <div class="page-title">
+          <div>
+            <div class="eyebrow">FIELD OPERATIONS</div>
+            <h1>把 Portal，连成可能。</h1>
+            <p>以 AP 为优先目标，生成真正可执行的连线方案。</p>
+          </div>
+          <button id="sample" class="button secondary">
+            <svg><use href="#play" /></svg>加载示例
+          </button>
+        </div>
+        <div class="metrics" aria-label="规划统计">
+          <article class="metric">
+            <span>预计获得 AP <span class="metric-icon">AP</span></span
+            ><strong id="metric-ap">—</strong
+            ><small id="ap-note">完成规划后显示</small>
+          </article>
+          <article class="metric">
+            <span
+              >新建 Field <svg><use href="#triangle" /></svg></span
+            ><strong id="metric-fields">—</strong
+            ><small>按最终出链顺序验证</small>
+          </article>
+          <article class="metric">
+            <span
+              >规划 Link <svg><use href="#link" /></svg></span
+            ><strong id="metric-links">—</strong
+            ><small id="link-note">既有连线单独保留</small>
+          </article>
+          <article class="metric">
+            <span
+              >预计执行时间 <svg><use href="#clock" /></svg></span
+            ><strong id="metric-time">—</strong
+            ><small id="time-note">包含移动与出链时间</small>
+          </article>
+        </div>
+        <div class="workspace-grid">
+          <form id="plan-form" class="panel setup-panel">
+            <div class="panel-heading">
+              <h2>规划设置</h2>
+              <span class="tiny-tag">NEW PLAN</span>
+            </div>
+            <label class="field-label" for="plan-name">规划名称</label
+            ><input id="plan-name" value="我的规划" maxlength="100" required />
+            <div class="field-label label-row">
+              <label for="portal-text">Portal 数据</label
+              ><button class="text-button" id="paste-toggle" type="button">
+                粘贴文本
+              </button>
+            </div>
+            <label class="dropzone" id="dropzone" for="portal-file"
+              ><svg><use href="#upload" /></svg
+              ><strong id="file-label">选择文件或拖放到这里</strong
+              ><span>UTF-8 .txt · 最大 2 MB</span
+              ><input id="portal-file" type="file" accept=".txt,text/plain"
+            /></label>
+            <textarea
+              id="portal-text"
+              rows="6"
+              placeholder="Portal 名称; Intel URL; Key 数量（可选）&#10;EXISTING_LINK; 起点 ID; 终点 ID"
+              hidden
+            ></textarea>
+            <div class="input-summary">
+              <span
+                ><svg><use href="#pin" /></svg
+                ><b id="portal-count">0</b> Portal</span
+              ><span
+                ><svg><use href="#link" /></svg
+                ><b id="existing-count">0</b> 既有 Link</span
+              >
+            </div>
+            <div class="form-rule"></div>
+            <div class="two-fields">
+              <div>
+                <label class="field-label" for="agents">参与 Agent</label
+                ><select id="agents">
+                  <option value="1">1 位 Agent</option>
+                  <option value="2">2 位 Agent</option>
+                  <option value="3">3 位 Agent</option>
+                  <option value="4">4 位 Agent</option>
+                  <option value="8">8 位 Agent</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="workers">并行进程</label
+                ><select id="workers">
+                  <option value="">自动调节</option>
+                  <option value="1">1 个进程</option>
+                  <option value="2">2 个进程</option>
+                  <option value="4">4 个进程</option>
+                  <option value="8">8 个进程</option>
+                </select>
+              </div>
+            </div>
+            <label class="field-label" for="preferred"
+              >优先使用 Portal Key <span class="optional">可选</span></label
+            ><select id="preferred">
+              <option value="">不设置偏好</option>
+            </select>
+            <p class="field-hint">
+              同 AP 方案中，优先增加连向该 Portal 的 Link。
+            </p>
+            <details class="advanced">
+              <summary>高级设置<span>＋</span></summary>
+              <label class="field-label" for="budget">拓扑搜索预算</label
+              ><select id="budget">
+                <option value="">自动 · 根据输入规模调整</option>
+                <option value="0">仅贪心优化</option>
+                <option value="60">1 分钟</option>
+                <option value="300">5 分钟</option>
+                <option value="900">15 分钟</option>
+                <option value="1650">27.5 分钟</option></select
+              ><label class="field-label" for="iterations">场型候选数</label
+              ><input
+                id="iterations"
+                type="number"
+                min="1"
+                max="10000"
+                placeholder="自动调节"
+              /><label class="checkbox"
+                ><input id="resistance" type="checkbox" />Resistance
+                蓝色连线（IITC 导出）</label
+              >
+            </details>
+            <div id="form-error" class="error" role="alert" hidden></div>
+            <button id="submit" class="button primary" type="submit">
+              <svg><use href="#play" /></svg>开始规划</button
+            ><button id="cancel" class="button danger" type="button" hidden>
+              停止当前任务
+            </button>
+            <p class="compute-note">
+              <svg><use href="#cpu" /></svg>计算在运行此服务的设备上完成
+            </p>
+          </form>
+          <div class="results-column">
+            <section class="panel map-panel">
+              <div class="panel-heading">
+                <div class="map-title">
+                  <h2>规划视图</h2>
+                  <span id="map-badge" class="tiny-tag">等待导入</span>
+                </div>
+                <div class="map-actions">
+                  <button type="button" id="zoom-in" aria-label="放大">
+                    ＋</button
+                  ><button type="button" id="zoom-out" aria-label="缩小">
+                    −</button
+                  ><button type="button" id="fit" aria-label="适应全部 Portal">
+                    ⛶
+                  </button>
+                </div>
+              </div>
+              <div class="map-stage" id="map-stage">
+                <svg
+                  id="map"
+                  viewBox="0 0 900 490"
+                  role="img"
+                  aria-label="Portal 与规划连线交互视图"
+                >
+                  <defs>
+                    <pattern
+                      id="map-grid"
+                      width="38"
+                      height="38"
+                      patternUnits="userSpaceOnUse"
+                    >
+                      <path
+                        d="M38 0H0V38"
+                        fill="none"
+                        stroke="#223333"
+                        stroke-width=".7"
+                      />
+                    </pattern>
+                    <marker
+                      id="arrow"
+                      viewBox="0 0 10 10"
+                      refX="17"
+                      refY="5"
+                      markerWidth="5"
+                      markerHeight="5"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="m0 0 10 5-10 5" fill="#d0ff7b" />
+                    </marker>
+                  </defs>
+                  <rect
+                    width="900"
+                    height="490"
+                    stroke="none"
+                    fill="url(#map-grid)"
+                  />
+                  <g id="geometry"></g>
+                </svg>
+                <div class="map-caption">
+                  <span class="coordinate-badge">WGS-84</span
+                  ><span id="map-caption">导入 Portal，预览你的下一次行动</span>
+                </div>
+                <div class="north">N<span>⌃</span></div>
+              </div>
+              <div class="map-legend">
+                <span><i class="legend-portal"></i>Portal</span
+                ><span><i class="legend-link"></i>规划 Link</span
+                ><span><i class="legend-existing"></i>既有 Link</span
+                ><span class="map-instruction">拖动平移 · 滚轮缩放</span>
+              </div>
+              <div class="playback">
+                <div class="playback-label">
+                  <strong>行动步骤</strong
+                  ><span id="step-label">等待计算结果</span>
+                </div>
+                <div class="playback-controls">
+                  <button id="previous" aria-label="上一步" disabled>‹</button
+                  ><input
+                    id="step"
+                    type="range"
+                    min="0"
+                    max="0"
+                    value="0"
+                    aria-label="出链步骤"
+                    disabled
+                  /><button id="next" aria-label="下一步" disabled>›</button>
+                </div>
+                <div id="step-description" class="step-description">
+                  计算完成后，可逐条查看 Link 方向、所属 Agent 与成场结果。
+                </div>
+              </div>
+              <div id="iitc-tools" class="iitc-tools" hidden>
+                <div class="iitc-actions">
+                  <button id="copy-iitc" type="button" class="button primary">
+                    复制 IITC 连线
+                  </button>
+                  <a
+                    id="open-iitc"
+                    class="button secondary"
+                    href="https://intel.ingress.com/intel"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    >打开 IITC</a
+                  >
+                </div>
+                <p class="field-hint" id="iitc-hint">
+                  复制后，在 IITC 的 Draw Tools 导入窗口粘贴即可。
+                </p>
+                <textarea
+                  id="iitc-paste"
+                  aria-label="IITC 连线 JSON，手动复制"
+                  readonly
+                  rows="5"
+                  hidden
+                ></textarea>
+              </div>
+            </section>
+            <section class="panel activity-panel">
+              <div class="panel-heading">
+                <div class="activity-tabs" role="tablist">
+                  <button
+                    class="active"
+                    id="log-tab"
+                    role="tab"
+                    aria-selected="true"
+                  >
+                    运行日志</button
+                  ><button id="files-tab" role="tab" aria-selected="false">
+                    结果文件<span id="file-count">0</span>
+                  </button>
+                </div>
+                <span id="job-status" class="status">尚未开始</span>
+              </div>
+              <div id="log-pane">
+                <div class="log-header">
+                  <span id="job-name">本地规划引擎就绪</span
+                  ><time id="elapsed">00:00</time>
+                </div>
+                <pre id="log" aria-live="polite">
+导入 Portal 数据后，点击「开始规划」。
+这里将显示场型搜索、路由验证和文件导出的实时日志。</pre>
+              </div>
+              <div id="files-pane" hidden>
+                <div id="downloads" class="downloads"></div>
+                <p id="download-note" class="field-hint">
+                  规划完成后，可复制或下载 Draw Tools JSON。
+                </p>
+              </div>
+            </section>
+          </div>
+        </div>
+        <footer class="page-footer">
+          <span>最高 AP 优先 · 执行规则校验 · IITC 连线导出</span
+          ><span>有界搜索 · 结果不等同于全局最优证明</span>
+        </footer>
+      </section>
+      <section id="history" class="page" hidden>
+        <div class="page-title">
+          <div>
+            <div class="eyebrow">OPERATIONS ARCHIVE</div>
+            <h1>任务记录</h1>
+            <p>重新打开规划，查看操作顺序与导出文件。</p>
+          </div>
+          <button class="button secondary" id="refresh-history">
+            刷新记录
+          </button>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </section>
+      <section id="guide" class="page" hidden>
+        <div class="page-title">
+          <div>
+            <div class="eyebrow">QUICK REFERENCE</div>
+            <h1>从数据到行动</h1>
+            <p>
+              沿用 Maxfield 文本语法，也支持 IITC Portal Exporter 的导出文件。
+            </p>
+          </div>
+        </div>
+        <div class="guide-grid">
+          <article class="panel guide-card">
+            <h2>导入 Portal</h2>
+            <p>
+              选择 UTF-8 文本文件，或直接粘贴数据。Portal ID 从 0
+              开始，按有效输入行分配。
+            </p>
+            <pre>
+名称; Intel URL; Key 数量（可选）
+EXISTING_LINK; 0; 1</pre>
+            <p>
+              既有 Link 的两个端点都必须在列表中。服务端会在提交时校验输入。
+            </p>
+          </article>
+          <article class="panel guide-card">
+            <h2>设置与计算</h2>
+            <p>
+              自动参数根据输入规模和设备资源调整。拓扑预算只控制既有 Link
+              的拓扑搜索阶段。运行中可查看日志和停止任务。
+            </p>
+            <p>
+              AP 是首要目标。可选的 Key 偏好在同 AP
+              方案中生效，随后才比较路线效率。
+            </p>
+          </article>
+          <article class="panel guide-card">
+            <h2>导回 IITC</h2>
+            <p>
+              规划完成后点击「复制 IITC 连线」，再点击「打开 IITC」。在 Draw
+              Tools 的导入窗口粘贴 JSON 即可。也可下载 drawtools.json
+              并从文件导入。
+            </p>
+            <p>
+              JSON 使用原始 WGS-84 坐标。此处的步骤滑块可查看方向与顺序；原生
+              Draw Tools 主要展示连线形状。
+            </p>
+          </article>
+          <article class="panel guide-card">
+            <h2>任务与本地计算</h2>
+            <p>
+              每次提交使用独立输出目录。重启服务后仍可读取已保存的历史结果。
+            </p>
+            <p>
+              规划视图为可离线使用的几何预览，支持缩放和步骤回放。计算结果直接导出为
+              Draw Tools JSON 与任务清单。
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

@@ -245,13 +245,10 @@ def read_portal_file(filename):
 def maxfield(filename, num_agents=1, num_field_iterations=None,
              num_cpus=None, max_route_solutions=1000,
              max_route_runtime=60,
-             outdir=None, skip_plots=False, skip_step_plots=None,
-             res_colors=False, google_api_key=None,
-             google_api_secret=None, output_csv=False, verbose=False,
+             outdir=None, res_colors=False, output_csv=False, verbose=False,
              splitter_beam_width=None, route_candidate_plans=None,
              max_field_attempts=None, topology_search_runtime=None,
-             map_provider='auto',
-             amap_api_key=None, prefer_key_portal=None):
+             prefer_key_portal=None, result_callback=None):
     """
     Given a portal list file, determine a linking and fielding strategy that
     maximizes generated Fields/AP and minimizes actual operation completion
@@ -293,31 +290,16 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
         field plans before selecting the fastest actual route.
       outdir :: string
         The directory where results are stored. Created recursively if it
-        doesn't exist. None uses /workspace/output/<input filename stem>/.
-      skip_plots :: boolean
-        If True, don't generate any figures
-      skip_step_plots :: boolean
-        If True, don't generate link-by-link figures. If None, skip them when
-        the estimated GIF working set is unsafe for available memory.
+        doesn't exist. None uses output/<input filename stem>/ relative to
+        the current working directory.
       res_colors :: boolean
-        If True, use resistance color scheme, otherwise enlightened
-      google_api_key :: string
-        If not None, use this as an API key for google maps. If None,
-        do not use google maps.
-      google_api_secret :: string
-        If not None, use this as a signature secret for google maps.
-        If None, do not use a google API signature.
-      map_provider :: string
-        Background map provider: auto, none, google, or amap. Auto uses
-        AMap when an AMap key is supplied, otherwise Google when a Google
-        key is supplied.
-      amap_api_key :: string
-        AMap Web Service key. AMap display coordinates are converted to
-        GCJ-02 without changing the WGS-84 planning coordinates.
+        If True, export Resistance blue Draw Tools links; otherwise green.
       output_csv :: boolean
         If True, also output machine readable CSV files.
       verbose :: boolean
         If True, display helpful information along the way
+      result_callback :: callable or None
+        Called with the completed Plan after exporting files.
 
     Returns: Nothing
     """
@@ -327,7 +309,7 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     #
     portals, existing_links = read_plan_file(filename)
     if outdir is None:
-        outdir = '/workspace/output/{0}'.format(Path(filename).stem)
+        outdir = str(Path('output') / Path(filename).stem)
     if verbose:
         print("Found {0} portals and {1} existing links in plan file: {2}".
               format(len(portals), len(existing_links), filename))
@@ -377,46 +359,19 @@ def maxfield(filename, num_agents=1, num_field_iterations=None,
     #
     plan.route_agents(max_route_solutions=max_route_solutions,
                       max_route_runtime=max_route_runtime)
-    if not skip_plots and skip_step_plots is None:
-        step_default = tuning.step_plot_default(
-            plan.assignments, plan.num_agents,
-            memory_bytes=settings['memory_bytes'])
-        skip_step_plots = not step_default['generate']
-        if skip_step_plots:
-            print("Auto-skipping step plots: about {0} frames would need "
-                  "approximately {1} while {2} is available. Use "
-                  "--step_plots to force GIF generation.".
-                  format(
-                      step_default['frames'],
-                      tuning.format_memory(
-                          step_default['estimated_memory_bytes']),
-                      tuning.format_memory(
-                          step_default['available_memory_bytes'])))
-            print()
-        elif verbose:
-            print("Auto-enabled step plots: approximately {0} frames.".
-                  format(step_default['frames']))
-            print()
     #
-    # Generate plan output files and plots
+    # Generate plan output files
     #
     results = Results(plan, outdir=outdir, res_colors=res_colors,
-                      google_api_key=google_api_key,
-                      google_api_secret=google_api_secret,
-                      output_csv=output_csv, verbose=verbose,
-                      map_provider=map_provider,
-                      amap_api_key=amap_api_key)
+                      output_csv=output_csv, verbose=verbose)
     results.key_prep()
     results.ownership_prep()
     results.agent_key_prep()
     results.agent_assignments()
     results.drawtools()
-    if not skip_plots:
-        results.portal_map()
-        results.link_map()
-        if not skip_step_plots:
-            results.step_plots()
     print("Results saved to: {0}".format(results.outdir))
+    if result_callback is not None:
+        result_callback(plan)
     end_time = time.time()
     if verbose:
         print("Total maxfield runtime: {0:.1f} seconds".

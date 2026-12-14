@@ -213,20 +213,9 @@ class Plan:
         self.portals_dists = np.round(self.portals_dists)
         self.portals_dists = np.array(self.portals_dists, dtype=int)
         #
-        # Convert coordinates via gnonomic projection and web
-        # mercator projection. Also get the ideal zoom level and
-        # center position for web mercator projection.
+        # Project Portal coordinates for field geometry.
         #
         self.portals_gno = geometry.gnomonic_proj(self.portals_ll)
-        self.portals_mer, self.zoom, self.LL_center = \
-            geometry.web_mercator_proj(self.portals_ll)
-        # Plotting has an independent coordinate layer. Map providers may
-        # replace these display-only values without changing field geometry,
-        # distances, link legality, or routing calculations.
-        self.portals_display_ll = self.portals_ll.copy()
-        self.portals_display_mer = self.portals_mer.copy()
-        self.display_zoom = self.zoom
-        self.display_LL_center = list(self.LL_center)
         #
         # Find perimeter portals (portals along convex hull)
         #

@@ -13,12 +13,12 @@ class _AutoDefaultFormatter(argparse.ArgumentDefaultsHelpFormatter):
     _AUTO_DESTINATIONS = {
         'num_field_iterations', 'num_cpus', 'splitter_beam_width',
         'route_candidate_plans', 'max_field_attempts',
-        'topology_search_runtime', 'skip_step_plots',
+        'topology_search_runtime',
     }
 
     def _get_help_string(self, action):
         if action.dest == 'outdir' and action.default is None:
-            return action.help + ' (default: /workspace/output/<plan name>/)'
+            return action.help + ' (default: output/<plan name>/)'
         if (action.dest in self._AUTO_DESTINATIONS and
                 action.default is None and
                 '%(default)' not in action.help):
@@ -93,38 +93,8 @@ def build_parser():
               'saved. Created recursively if necessary.'),
         metavar='DIRECTORY')
     parser.add_argument(
-        '--skip_plots', action='store_true',
-        help='Skip generating plots.')
-    step_group = parser.add_mutually_exclusive_group()
-    step_group.add_argument(
-        '--skip_step_plots', dest='skip_step_plots', action='store_true',
-        help=('Keep static maps but skip frames and GIF generation. '
-              'This overrides automatic memory protection.'))
-    step_group.add_argument(
-        '--step_plots', dest='skip_step_plots', action='store_false',
-        help=('Force frames and GIF generation even when automatic '
-              'memory protection would skip them.'))
-    parser.set_defaults(skip_step_plots=None)
-    parser.add_argument(
         '-r', '--res_colors', action='store_true',
-        help='Use Resistance color scheme.')
-    parser.add_argument(
-        '--map_provider', type=str, default='auto',
-        choices=('auto', 'none', 'google', 'amap'),
-        help=('Background map provider. Auto prefers AMap when its key '
-              'is set, then Google, then no background.'))
-    parser.add_argument(
-        '--amap_api_key', type=str, default=None,
-        help=('An AMap Web Service key. AMap uses an independent GCJ-02 '
-              'display layer and leaves planning coordinates unchanged.'))
-    parser.add_argument(
-        '--google_api_key', type=str, default=None,
-        help=('A Google Maps API key. If set, make '
-              'plots on top of Google Maps background.'))
-    parser.add_argument(
-        '--google_api_secret', type=str, default=None,
-        help=('A Google Maps API signature secret. If '
-              'not set, do not use signature.'))
+        help='Use Resistance blue for exported Draw Tools Links.')
     parser.add_argument(
         '--output_csv', action='store_true',
         help='Output machine-readable CSV files.')

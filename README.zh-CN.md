@@ -5,10 +5,6 @@
 一个以**最高 AP 与真正可执行**为目标的
 [Ingress](https://ingress.com/) 多重与连线排程生成器。
 
-![Maxfield 连线方案示例](example/link_map.png)
-
-[查看生成的逐步行动动画](example/plan_movie.gif)。
-
 ## Maxfield 能做什么
 
 输入 Portal 列表和参与 Agent 数量后，Maxfield 会生成一套完整行动方案：
@@ -17,7 +13,8 @@
 - Portal 归属和 Key 准备清单；
 - 符合项目所实现 Ingress 规则的出链顺序；
 - 每位 Agent 的移动和出链任务；
-- Portal 地图、最终连线图和逐步行动图；
+- Web UI 交互式几何预览和 Link 步骤回放；
+- 可快速导入 IITC 的 Draw Tools JSON；
 - 可选的机器可读 CSV 输出。
 
 方案按以下优先级选择：
@@ -41,73 +38,75 @@
   建成后执行；更长的 Link 仍保留先于成场的依赖。
 - **可执行性验证**：按最终顺序重放整套操作，检查活动场状态与依赖关系。
 - **多 Agent 完工时间优化**：只在最高 AP 候选中选择实际完工最早的排程。
-- **中国大陆地图对齐**：高德底图使用独立 GCJ-02 显示坐标层，不修改规划使用的
-  WGS-84 原始坐标。
+- **快速导入 IITC**：复制原始 WGS-84 坐标的 Draw Tools JSON，计算过程无需外部地图服务。
 
-## 使用 Docker 快速开始
+## 快速开始
 
-Docker 是运行当前依赖组合最稳定、最容易复现的方式。Docker 使用
-`constraints.txt` 固定 Python 包版本，`pyproject.toml` 则保留普通安装所需的
-兼容版本范围。
+安装 Python 3.9 或更高版本（推荐 3.12），下载项目后即可使用通用启动脚本。
 
 ```bash
 git clone https://github.com/XClear0/maxfield.git
 cd maxfield
-docker build -t maxfield .
+python3 start.py
 ```
 
-Linux 或 macOS：
+Windows PowerShell 中使用 `python start.py`（或 `py start.py`）。首次运行会创建
+虚拟环境并安装依赖，之后直接复用。服务启动成功后自动打开浏览器，默认链接为
+`http://127.0.0.1:8765/`，终端按 `Ctrl+C` 停止服务。
+
+安装项目后也可以直接通过命令行规划：
 
 ```bash
-docker run --rm \
-  -v "$PWD:/workspace" \
-  maxfield /workspace/example/example_portals.txt \
-  --num_agents 3 \
-  --output_csv \
-  --verbose
+maxfield-plan example/example_portals.txt --num_agents 3 --output_csv --verbose
 ```
 
-PowerShell：
+结果默认保存到当前工作目录下的 `output/`。虚拟环境配置见[本地安装](#本地安装)。
+
+## Web 规划工作台
+
+Web UI 提供中文规划表单、文件拖放与文本粘贴、实时日志、停止任务、历史记录、
+可缩放的连线视图和 Link 顺序回放。可直接复制 IITC 连线、下载 Draw Tools JSON、CSV
+及完整 ZIP。页面与计算都由本机服务提供，前端无需 Node.js 或外部 CDN。
+
+项目目录中运行 `python3 start.py`（Windows 使用 `python start.py`）即可自动启动。
+支持以下选项：
+
+| 参数 | 作用 |
+| --- | --- |
+| `--port 9000` | 修改端口；`--port 0` 自动选择空闲端口。 |
+| `--no-browser` | 仅启动服务并打印网址，适合无桌面的 Linux。 |
+| `--outdir PATH` | 自定义结果目录，默认项目下的 `output/`。 |
+| `--venv PATH` | 指定虚拟环境目录。Windows 默认 `.venv`，Linux 为 `.venv-linux`，macOS 为 `.venv-darwin`。 |
+| `--reinstall` | 重新执行依赖安装。 |
+
+WSL 下会尝试打开 Windows 宿主机的默认浏览器。Linux 缺少 `venv` 模块时，
+需先安装发行版对应的 Python venv 软件包。首次安装需要联网。
+
+也可在安装项目后直接启动
 
 ```powershell
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/example/example_portals.txt `
-  --num_agents 3 `
-  --output_csv `
-  --verbose
+maxfield-web
 ```
 
-结果会写入容器的 `/workspace/output/example_portals/`，通过以上挂载对应本地的
-`output/example_portals/` 目录。
+也可以在源码目录运行 `python -m maxfield.web`。浏览器打开
+`http://127.0.0.1:8765`，点击“加载示例”即可试用完整计算流程。
 
-镜像中保存的是构建时的代码副本。拉取或修改 Maxfield 后，需要重新构建镜像再运行：
+Web 服务默认仅监听本机 `127.0.0.1`，端口可通过 `--port` 修改。此版本面向本机
+或可信网络，未提供账户认证。默认输出根目录为当前工作目录下的 `output/`；每次 Web
+提交保存到 `<规划名>-<任务ID>/`，避免重复提交覆盖结果。命令行规划器默认保存到
+`output/<规划名>/`。Web 服务也可以通过 `--outdir 路径` 指定其他输出根目录。
 
-```bash
-docker build -t maxfield .
-```
+每次只运行一个 Web 任务，任务内部仍可多进程搜索。停止任务会终止其计算进程树，
+服务重启后可以读取已完成的记录。文本、CSV 与 JSON 均在本机生成。
 
-使用自己的 Portal 文件时，应将文件放在被挂载的目录内，并保证容器路径中的文件名
-完全一致。例如，仓库根目录存在 `maxfield-portals.txt` 时：
-
-```powershell
-Test-Path .\maxfield-portals.txt
-
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/maxfield-portals.txt `
-  --num_agents 1 `
-  --output_csv `
-  --verbose
-```
-
-`Test-Path` 必须输出 `True`。宿主机上位于挂载目录之外的文件无法被容器访问。
+交互规划视图使用 WGS-84 坐标，支持拖动、缩放和步骤方向标记。无需外部底图。
+AP 差距是距理论上界的最大可能差距，几何预览与图形
+界面不会改变现有算法的可执行性校验。
 
 ## 本地安装
 
-项目要求 Python 3.9 或更高版本。建议在独立虚拟环境中使用 Python 3.12，这与
-Docker 镜像保持一致。生成逐步 GIF 还需要安装
-[`gifsicle`](https://www.lcdf.org/gifsicle/) 可执行程序。
+项目要求 Python 3.9 或更高版本，建议在独立虚拟环境中使用 Python 3.12。
+规划与导出无需额外的地图或图片处理程序。
 
 创建虚拟环境：
 
@@ -137,9 +136,6 @@ python -m pip install .
 maxfield-plan --help
 ```
 
-如果尚未安装 `gifsicle`，可使用 `--skip_step_plots` 跳过
-`plan_movie.gif`，或先安装该程序。
-
 ## 基本用法
 
 ```bash
@@ -151,7 +147,6 @@ maxfield-plan PORTALS_FILE [选项]
 ```bash
 maxfield-plan example/example_portals.txt \
   --num_agents 3 \
-  --outdir output \
   --output_csv \
   --verbose
 ```
@@ -165,18 +160,15 @@ maxfield-plan example/example_portals.txt \
 | `-n`, `--num_agents` | `1` | 参与行动的 Agent 数量。 |
 | `--prefer_key_portal ID` | 关闭 | 在同 AP 的可执行候选中，优先消耗指定数字 ID 的 Portal Key。 |
 | `--num_field_iterations` | 自动 | 根据内部 Portal 数量和有效工作进程选择候选数；最终高质量搜索可显式增大。 |
-| `-c`, `--num_cpus` | 自动 | 用于独立随机场型候选和盆地跳跃 restart 的进程数；根据 CPU 亲和性和可用/cgroup 内存选择，小于 `1` 时强制使用全部可见 CPU。 |
+| `-c`, `--num_cpus` | 自动 | 用于独立随机场型候选和盆地跳跃 restart 的进程数；根据 CPU 可用性和可用物理内存选择，小于 `1` 时强制使用全部可见 CPU。 |
 | `--splitter_beam_width` | 自动 | 小输入使用宽束搜索，中等输入收窄，大量内部 Portal 时使用随机分割。 |
 | `--route_candidate_plans` | 自动 | 单 Agent 为 `1`；多 Agent 时按输入规模限制实际路由候选数。 |
 | `--max_field_attempts` | 自动 | 每个场型候选的重试预算，避免不可行场树长期占用一个工作进程。 |
 | `--topology_search_runtime` | 自动 | 密集既有 Link 的 AP 拓扑搜索秒数；自动值为 `2` 至 `1650` 秒，`0` 表示只做正收益贪心翻转。 |
 | `--max_route_solutions` | `1000` | 路由搜索的大致总解数量预算。 |
 | `--max_route_runtime` | `60` | 路由搜索的大致总时间预算，单位为秒。 |
-| `-o`, `--outdir` | `/workspace/output/<规划名>/` | 规划名为输入文件名去掉最后一个扩展名。显式指定时，按完整目录原样使用。 |
-| `--skip_plots` | 关闭 | 跳过全部地图与动画输出。 |
-| `--skip_step_plots` | 自动 | 显式保留静态地图并跳过帧与 GIF；过大的 GIF 默认会自动跳过。 |
-| `--step_plots` | 关闭 | 即使自动内存保护建议跳过，仍强制生成帧与 GIF。 |
-| `-r`, `--res_colors` | 关闭 | 使用 Resistance 配色；默认使用 Enlightened 配色。 |
+| `-o`, `--outdir` | `output/<规划名>/` | 相对于当前工作目录，规划名为输入文件名去掉最后一个扩展名。显式指定时，按完整目录原样使用。 |
+| `-r`, `--res_colors` | 关闭 | 导出的 Draw Tools 连线使用 Resistance 蓝色，默认绿色。 |
 | `--output_csv` | 关闭 | 在文本文件之外，为支持的结果生成 CSV。 |
 | `-v`, `--verbose` | 关闭 | 输出进度和耗时信息。 |
 
@@ -185,21 +177,19 @@ maxfield-plan example/example_portals.txt \
 例如已有较多 Portal `#12` 的 Key，可以运行
 
 ```powershell
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/input/shu.txt `
+maxfield-plan input/shu.txt `
   --prefer_key_portal 12 `
   --output_csv
 ```
 
-ID 从 `0` 开始，与地图和 Key 清单中的编号一致。`A → #12` 消耗一把 `#12` 的
+ID 从 `0` 开始，与 Web UI 和 Key 清单中的编号一致。`A → #12` 消耗一把 `#12` 的
 Key，因此该选项会在合法方向中增加连向它的新 Link，并在同 AP 的可执行候选中优先
 选择用量更多的方案，最后再比较路线。既有 Link 的方向固定，也不计入新增 Key 用量。
 
 该偏好适用于搜索到的候选，不保证全局最大 Key 用量。库存数量仍用于生成备 Key
 清单，不构成使用上限。运行结束会输出实际用量，`key_preparation.txt` 也会注明该
 偏好。启用后，达到 AP 理论上限仍会继续比较配置预算内的候选，以寻找更多指定 Key
-的用法。Docker 用户需重新构建镜像以使用新增参数。
+的用法。
 
 ### 自动运行时调参
 
@@ -207,7 +197,7 @@ Key，因此该选项会在合法方向中增加连向它的新 Link，并在同
 
 - 根据 Portal 总数和凸包大小计算内部 Portal 数量，用于选择递归分割束宽和独立
   候选数量。
-- Docker 内会遵守 CPU 亲和性；自动并行进程数同时受可见 CPU 和预估单进程内存
+- 在支持的平台上遵守 CPU 亲和性；自动并行进程数同时受可见 CPU 和预估单进程内存
   限制。
 - 候选数量使用有限的并行“批次”计算，因此 16 核机器会比 4 核机器搜索更多候选，
   但不会简单地把预计墙钟时间扩大四倍。
@@ -220,17 +210,14 @@ Key，因此该选项会在合法方向中增加连向它的新 Link，并在同
   确定性随机种子，并反复从已存档的高分前沿继续搜索。因此更快的 CPU 会在相同
   截止时间内检查更多邻域。
 - `--verbose` 模式会以约 10% 的粒度报告场型生成进度。
-- 路由完成后，根据实际排程估算动画帧数和 GIF 工作内存；自动跳过不安全的 GIF
-  时仍会生成静态 Portal 与 Link 地图。
 
-任何显式参数都会覆盖自动值。例如，下面的命令强制扩大搜索并生成 GIF：
+任何显式参数都会覆盖自动值。例如，下面的命令扩大搜索：
 
 ```bash
 maxfield-plan portals.txt \
   --num_field_iterations 500 \
   --num_cpus 0 \
-  --splitter_beam_width 4 \
-  --step_plots
+  --splitter_beam_width 4
 ```
 
 ## Portal 文件格式
@@ -268,7 +255,7 @@ EXISTING_LINK; 0; 1
 ```
 
 这表示有向 Link `Portal 0 → Portal 1`。Portal ID 从 0 开始，按照文件中有效
-Portal 行的顺序分配，并与地图和结果文件中显示的 `#` 编号一致。注释、空行和
+Portal 行的顺序分配，并与 Web UI 和结果文件中显示的 `#` 编号一致。注释、空行和
 `EXISTING_LINK` 行不占用编号；因坐标重复而跳过的 Portal 也不会获得编号。两个
 端点 ID 都必须存在于本次规划的 Portal 列表中，否则 Maxfield 会提示所在行和
 有效 ID 范围。现有 Link 会作为当前 Intel 状态参与计算：
@@ -280,7 +267,7 @@ Portal 行的顺序分配，并与地图和结果文件中显示的 `#` 编号�
 - 完全由现有 Link 构成的三角 Field 从行动开始时即为激活状态，其内部出链必须
   遵守 2,000 米规则；
 - 现有 Field 以及现有 Link 端点的占领/部署 AP 不会计入新增 AP；
-- 静态图和动画使用灰色虚线显示现有 Link。
+- Web UI 使用灰色虚线显示现有 Link。
 
 如果这些 Link 已经组成密集的闭合网格，Maxfield 会识别出传统堆叠场树不再适合
 表示当前 Intel 状态，并直接使用 AP 优先的受约束续规划器：保留现有图，先完成
@@ -306,86 +293,10 @@ Intel 状态。
 直接从 IITC Draw Tools 或 Portal Bookmarks 生成该文件，并可加入 C.O.R.E.
 Inventory 中的 Key 数量。
 
-## 地图底图与中国大陆坐标
+## 故障排查
 
-Maxfield 支持无底图、Google Maps 和高德地图：
-
-| 提供器 | 所需参数 | 显示坐标 |
-| --- | --- | --- |
-| `none` | `--map_provider none` | 原始 WGS-84 坐标。 |
-| `google` | `--map_provider google --google_api_key KEY` | 原始 WGS-84 坐标；可选 `--google_api_secret`。 |
-| `amap` | `--map_provider amap --amap_api_key KEY` | 在显示层将 WGS-84 转换为 GCJ-02。 |
-| `auto` | 默认值 | 有高德 Key 时优先高德，其次 Google，否则不使用底图。 |
-
-中国大陆 Portal 建议使用高德地图的 **Web 服务 API Key**：
-
-```bash
-maxfield-plan portals.txt \
-  --map_provider amap \
-  --amap_api_key YOUR_AMAP_KEY \
-  --outdir output
-```
-
-Linux 或 macOS 中使用 Docker 与高德地图：
-
-```bash
-export AMAP_API_KEY="your-web-service-key"
-
-docker run --rm \
-  -v "$PWD:/workspace" \
-  maxfield /workspace/maxfield-portals.txt \
-  --num_agents 1 \
-  --map_provider amap \
-  --amap_api_key "$AMAP_API_KEY" \
-  --output_csv \
-  --verbose
-```
-
-PowerShell 中使用 Docker 与高德地图：
-
-```powershell
-$env:AMAP_API_KEY = "your-web-service-key"
-
-docker run --rm `
-  -v "${PWD}:/workspace" `
-  maxfield /workspace/maxfield-portals.txt `
-  --num_agents 1 `
-  --map_provider amap `
-  --amap_api_key $env:AMAP_API_KEY `
-  --output_csv `
-  --verbose
-```
-
-不要把 API Key 提交到仓库，也不要将其写入 Portal 文件。
-
-坐标转换只影响显示，不参与算法：
-
-```text
-WGS-84 Portal 原始坐标
-├── 规划层：场型、距离、Link 合法性、路线
-└── 显示层：WGS-84 → GCJ-02 → 高德像素投影 → 静态地图
-```
-
-Portal 标记、Link、Field 和动画帧均使用这套独立显示层。高德静态地图采用自己的
-512 像素 Web Mercator 世界尺度，Google 风格地图使用 256 像素。区分服务商的
-像素尺度，可避免覆盖层在高德静态图上向图心压缩。坐标转换和显示投影都不会改变
-AP、Key、距离、Link 合法性或路线计算。
-
-坐标转换或底图加载失败时，Maxfield 会取消底图，而不是继续输出错位地图。API
-配置与配额信息请参考高德官方的
-[坐标转换文档](https://lbs.amap.com/api/webservice/guide/api/convert)和
-[静态地图文档](https://lbs.amap.com/api/webservice/guide/api/staticmaps/)。
-
-### 地图与 Docker 故障排查
-
-| 现象 | 检查方法 |
-| --- | --- |
-| `FileNotFoundError: /workspace/...` | 确认宿主机文件真实存在且位于挂载目录内；容器路径中的拼写、连字符和扩展名必须与实际文件完全一致。 |
-| `Unable to load amap map` 或没有底图 | 使用高德 **Web 服务** Key，检查配额和网络，并通过 `--verbose` 查看信息。服务请求失败时 Maxfield 会按设计取消底图并继续运行。 |
-| Portal 整体向同一方向偏移数百米 | Intel URL 应提供原始 WGS-84 Portal 坐标。不要预先转换为 GCJ-02，否则会重复叠加国内坐标偏移。 |
-| Portal 向图像中心压缩 | 运行 `docker build -t maxfield .`，确保镜像包含当前的高德 512 像素投影修复。仅挂载仓库不会替换旧镜像内已经安装的包。 |
-| Portal 与附近的高德 POI 标签有少量差异 | Portal 坐标来自 Intel URL，标签则来自高德独立的 POI 数据。应对比 Portal 的精确位置，而不是附近标签或建筑中心点。 |
-| 场型生成长时间没有结束 | 重新构建镜像以包含有界候选搜索和带截止时间的密集网格续规划；使用 `--verbose` 查看选定预算和进度。密集既有 Link 方案可降低 `--topology_search_runtime`（或设为 `0` 仅做贪心），其他方案可降低 `--max_field_attempts`。 |
+- 输入文件无法读取时，检查文件名及路径。
+- 计算耗时较长时，使用 `--verbose` 查看进度，并按需调整搜索预算或重试次数。
 
 ## 方案如何选择
 
@@ -434,9 +345,8 @@ AP 理论上限        = 1750 * 新 Portal 数
 
 ## 输出文件
 
-例如输入 `input/shu.txt` 时，默认输出到 `/workspace/output/shu/`，程序会自动
-创建所需的父目录。可使用 `--outdir 路径` 指定其他完整目录。本地安装也使用相同
-默认路径，可按需覆盖。
+例如输入 `input/shu.txt` 时，默认输出到当前工作目录下的 `output/shu/`，程序会自动
+创建所需的父目录。可使用 `--outdir 路径` 指定其他完整目录。
 
 | 输出 | 内容 |
 | --- | --- |
@@ -446,24 +356,23 @@ AP 理论上限        = 1750 * 新 Portal 数
 | `agent_assignments.txt` / `.csv` | 全部 Agent 按时间排列的任务总表。 |
 | `agent_N_assignment.txt` | Agent N 的出链任务。 |
 | `drawtools.json` | 可导入 IITC Draw Tools 的新增规划 Link，始终生成。 |
-| `portal_map.png` | 带编号的 Portal 地图。 |
-| `link_map.png` | 最终 Link 和 Field。 |
-| `frames/` | 每个行动步骤对应的一张图片。 |
-| `plan_movie.gif` | 行动方案动画。 |
+| `plan.json`（Web UI） | 完整 Link 顺序、Portal 坐标、Agent 任务与 AP 统计。 |
 
 ### 将规划导入 IITC Draw Tools
 
-在 IITC 中打开 Draw Tools 插件的设置，选择导入 `drawtools.json` 文件，或将
-完整 JSON 内容粘贴到导入窗口。每条新增 Link 对应一条折线，端点依次为起点和终点，
-条目按最终 Link 顺序排列。Intel 上已有的 Link 不包含在导出中。
+Web UI 计算完成后，点击「复制 IITC 连线」，再点击「打开 IITC」。浏览器会定位到
+规划区域附近；需提前安装 IITC 和 Draw Tools 插件。在 Draw Tools 的导入窗口粘贴
+剪贴板 JSON 即可。也可直接下载 `drawtools.json`，在插件中选择文件导入。若浏览器
+限制剪贴板访问，页面会提供可选中复制的 JSON 文本。
 
-导出使用原始 WGS-84 经纬度，独立于高德地图的 GCJ-02 显示层。即使指定
-`--skip_plots` 或未启用 `--output_csv`，也会生成该文件。Draw Tools 显示几何
-连线，带编号的执行步骤请查看 `agent_assignments.txt` 或 `.csv`。
+如果要保留原有绘图，请使用 Draw Tools 的合并导入选项。每条新增 Link 对应一条
+折线，端点依次为起点、终点，条目按最终 Link 顺序排列，使用原始 WGS-84 经纬度。
+Intel 上已有的 Link 不重复导出。Draw Tools 显示几何连线，方向和编号步骤请查看
+Web UI 的步骤回放、`agent_assignments.txt` 或 `.csv`。
 
 文件格式参照 [IITC-CE Draw Tools 导入器](https://github.com/IITC-CE/ingress-intel-total-conversion/blob/master/plugins/draw-tools.js)。
 
-[`example/`](example/) 目录提供了完整输入样例和生成结果。
+[`example/`](example/) 目录提供了输入样例和文本结果。
 
 ## 测试
 
