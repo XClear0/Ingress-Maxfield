@@ -65,7 +65,7 @@ function page(name) {
     history: "任务记录",
     guide: "使用说明",
   }[name];
-  if (name === "history") history().catch((error) => toast(error.message));
+  if (name === "history") loadHistory().catch((error) => toast(error.message));
 }
 
 function parsePreview(text) {
@@ -444,12 +444,24 @@ async function prepareIITC(job) {
     $("open-iitc").href =
       `https://intel.ingress.com/intel?ll=${lat.toFixed(6)},${lng.toFixed(6)}&z=16`;
     $("iitc-hint").textContent =
-      `已准备 ${drawing.length} 条新 Link。复制后，在 IITC 的 Draw Tools 导入窗口粘贴即可。`;
+      `已准备 ${drawing.length} 条新 Link，可追加到 IITC 的 Draw Tools。`;
     $("iitc-tools").hidden = false;
   } catch (error) {
     toast(`${error.message}，请使用结果文件下载 JSON`);
   }
 }
+
+$("send-iitc").addEventListener("click", () => {
+  if (!state.drawtoolsText) return;
+  const unhandled = window.dispatchEvent(new CustomEvent("maxfield:send", {
+    cancelable: true,
+    detail: JSON.stringify({ url: $("open-iitc").href, content: state.drawtoolsText }),
+  }));
+  if (unhandled) toast("请启用新版 Maxfield Portal Exporter，或复制连线 JSON。");
+});
+window.addEventListener("maxfield:transfer-status", (event) => {
+  if (typeof event.detail === "string") toast(event.detail);
+});
 
 $("copy-iitc").addEventListener("click", async () => {
   const text = state.drawtoolsText;
@@ -478,6 +490,34 @@ $("copy-iitc").addEventListener("click", async () => {
     }
   }
 });
+
+function importIITCPortals(event) {
+  event.preventDefault();
+  const reply = (ok, message) => window.dispatchEvent(new CustomEvent("maxfield:transfer-receipt", {
+    detail: JSON.stringify({ ok, message }),
+  }));
+  const content = event.detail;
+  if (state.busy) {
+    reply(false, "已有规划正在计算，完成后可从 IITC 重新发送 Portal 列表。");
+    return;
+  }
+  if (typeof content !== "string" || !parsePreview(content).portals.length) {
+    reply(false, "收到的 IITC 列表没有可识别的 Portal。");
+    return;
+  }
+  $("portal-file").value = "";
+  $("portal-text").value = content;
+  $("portal-text").hidden = false;
+  $("plan-name").value = "maxfield-portals";
+  $("file-label").textContent = "来自 IITC";
+  $("preferred").value = "";
+  $("form-error").hidden = true;
+  page("workbench");
+  updateInput();
+  const message = `已导入 ${state.portals.length} 个 Portal，可确认参数后开始规划。`;
+  toast(message);
+  reply(true, message);
+}
 
 function setBusy(busy) {
   state.busy = busy;
@@ -535,7 +575,7 @@ async function loadJob(identity) {
     if (job.status === "failed" || job.status === "cancelled")
       $("map-badge").textContent = labels[job.status];
     if (changed) page("workbench");
-    history().catch(() => {});
+    loadHistory().catch(() => {});
   }
 }
 
@@ -548,7 +588,7 @@ function pollFailure(error) {
     );
 }
 
-async function history() {
+async function loadHistory() {
   const jobs = await api("/api/jobs");
   $("history-count").textContent = jobs.length;
   const list = $("history-list");
@@ -674,7 +714,7 @@ document
     button.addEventListener("click", () => page(button.dataset.page)),
   );
 $("refresh-history").addEventListener("click", () =>
-  history().catch((error) => toast(error.message)),
+  loadHistory().catch((error) => toast(error.message)),
 );
 function tab(name) {
   for (const key of ["log", "files"]) {
@@ -734,7 +774,7 @@ async function init() {
     state.config = await api("/api/config");
     state.token = state.config.token;
     $("engine").textContent = `本地引擎 · ${state.config.cpus} 核`;
-    const jobs = await history();
+    const jobs = await loadHistory();
     const active = jobs.find((job) => job.status === "running");
     if (active) await loadJob(active.id);
   } catch (error) {
@@ -742,4 +782,4 @@ async function init() {
     toast(error.message);
   }
 }
-init();
+init().finally(() => window.addEventListener("maxfield:receive-portals", importIITCPortals));

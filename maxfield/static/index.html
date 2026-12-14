@@ -9,6 +9,7 @@
       content="Maxfield 本地 Ingress 连线与多重规划工作台"
     />
     <title>Maxfield · 规划工作台</title>
+    <meta name="maxfield-iitc-bridge" content="1" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/style.css" />
     <script src="/app.js" defer></script>
@@ -331,7 +332,10 @@
               </div>
               <div id="iitc-tools" class="iitc-tools" hidden>
                 <div class="iitc-actions">
-                  <button id="copy-iitc" type="button" class="button primary">
+                  <button id="send-iitc" type="button" class="button primary">
+                    一键导入 IITC
+                  </button>
+                  <button id="copy-iitc" type="button" class="button secondary">
                     复制 IITC 连线
                   </button>
                   <a
@@ -344,7 +348,7 @@
                   >
                 </div>
                 <p class="field-hint" id="iitc-hint">
-                  复制后，在 IITC 的 Draw Tools 导入窗口粘贴即可。
+                  安装 Maxfield Portal Exporter 后，可一键追加连线到 Draw Tools。
                 </p>
                 <textarea
                   id="iitc-paste"
@@ -421,8 +425,8 @@
           <article class="panel guide-card">
             <h2>导入 Portal</h2>
             <p>
-              选择 UTF-8 文本文件，或直接粘贴数据。Portal ID 从 0
-              开始，按有效输入行分配。
+              在 IITC 插件里点击「发送到 Maxfield」可直接填入列表，也可以上传 TXT
+              或粘贴数据。Portal ID 从 0 开始，按有效输入行分配。
             </p>
             <pre>
 名称; Intel URL; Key 数量（可选）
@@ -445,9 +449,8 @@ EXISTING_LINK; 0; 1</pre>
           <article class="panel guide-card">
             <h2>导回 IITC</h2>
             <p>
-              规划完成后点击「复制 IITC 连线」，再点击「打开 IITC」。在 Draw
-              Tools 的导入窗口粘贴 JSON 即可。也可下载 drawtools.json
-              并从文件导入。
+              规划完成后点击「一键导入 IITC」，通过 Maxfield Portal Exporter
+              将连线追加到 Draw Tools。也可以复制或下载 JSON，在 Draw Tools 中导入。
             </p>
             <p>
               JSON 使用原始 WGS-84 坐标。此处的步骤滑块可查看方向与顺序；原生

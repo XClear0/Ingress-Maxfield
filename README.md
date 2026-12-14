@@ -400,15 +400,12 @@ to choose a different complete directory.
 
 ### Import the plan into IITC Draw Tools
 
-After a successful Web UI calculation, click **复制 IITC 连线** (Copy IITC
-links), then **打开 IITC** (Open IITC). In the Draw Tools options, paste the
-clipboard contents into the Drawn items import dialog. The browser opens Intel
-near the planning area; IITC and Draw Tools must already be installed there.
-Alternatively, download `drawtools.json` and import the file with Draw Tools.
-If clipboard access is unavailable, the UI provides selectable JSON text.
+Enable [Maxfield Portal Exporter](https://github.com/XClear0/Maxfield-Portal-Exporter) v2.4.0 or later in the same browser for Intel and the local workbench. In IITC, **发送到 Maxfield** (Send to Maxfield) fills the Portal list in a new workbench tab. Review the inputs before starting the plan. The workbench address defaults to `http://127.0.0.1:8765/` and can be changed in the exporter.
 
-Existing drawings can be retained by using Draw Tools' merge option. The JSON
-contains one polyline per new Link in final execution order, with original
+After planning, **一键导入 IITC** (Import into IITC) opens Intel near the planning area and appends new links to Draw Tools. Sign in to Intel and enable IITC and Draw Tools first.
+For manual import, use **复制 IITC 连线** (Copy IITC links) or download `drawtools.json` and import it in Draw Tools. Its merge option preserves existing drawings. If clipboard access is unavailable, the workbench provides selectable JSON text.
+
+The JSON contains one polyline per new Link in final execution order, with original
 WGS-84 latitude/longitude. Existing Intel Links are excluded. Draw Tools
 displays the geometry; use the Web UI step controls or `agent_assignments.txt`
 or `.csv` for directed, numbered execution instructions.

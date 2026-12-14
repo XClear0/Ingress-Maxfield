@@ -360,12 +360,16 @@ AP 理论上限        = 1750 * 新 Portal 数
 
 ### 将规划导入 IITC Draw Tools
 
-Web UI 计算完成后，点击「复制 IITC 连线」，再点击「打开 IITC」。浏览器会定位到
-规划区域附近；需提前安装 IITC 和 Draw Tools 插件。在 Draw Tools 的导入窗口粘贴
-剪贴板 JSON 即可。也可直接下载 `drawtools.json`，在插件中选择文件导入。若浏览器
-限制剪贴板访问，页面会提供可选中复制的 JSON 文本。
+在同一浏览器中启用 [Maxfield Portal Exporter](https://github.com/XClear0/Maxfield-Portal-Exporter) v2.4.0 或更新版本，并允许它在 Intel 和本机工作台地址运行。
+在 IITC 中点击「发送到 Maxfield」会在新标签页填入 Portal 列表。工作台默认地址为
+`http://127.0.0.1:8765/`，使用其他端口时可在插件中修改。核对参数后点击「开始规划」。
 
-如果要保留原有绘图，请使用 Draw Tools 的合并导入选项。每条新增 Link 对应一条
+计算完成后，点击「一键导入 IITC」，浏览器会打开 Intel 并定位到规划区域附近，
+插件会把新增连线追加到 Draw Tools。需提前登录 Intel 并启用 IITC 和 Draw Tools。
+手动导入时，可点击「复制 IITC 连线」并在 Draw Tools 中粘贴，或下载 `drawtools.json`
+从文件导入。若浏览器限制剪贴板访问，工作台会显示可选中复制的 JSON 文本。
+
+手动导入时可用 Draw Tools 的合并选项保留原有绘图。每条新增 Link 对应一条
 折线，端点依次为起点、终点，条目按最终 Link 顺序排列，使用原始 WGS-84 经纬度。
 Intel 上已有的 Link 不重复导出。Draw Tools 显示几何连线，方向和编号步骤请查看
 Web UI 的步骤回放、`agent_assignments.txt` 或 `.csv`。
